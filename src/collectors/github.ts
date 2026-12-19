@@ -1,0 +1,59 @@
+// Server-side truth: pull requests from GitHub (via the authenticated `gh` CLI).
+import type { DatabaseSync } from "node:sqlite";
+import { execFileSync } from "node:child_process";
+
+const QUERY = `query($owner:String!,$name:String!,$cursor:String){
+  repository(owner:$owner,name:$name){
+    pullRequests(first:50, after:$cursor, orderBy:{field:CREATED_AT,direction:DESC}){
+      pageInfo{hasNextPage endCursor}
+      nodes{
+        number title state isDraft createdAt mergedAt closedAt headRefName baseRefName
+        additions deletions changedFiles author{login} body
+        labels(first:20){nodes{name}}
+        reviews{totalCount} comments{totalCount}
+        commits(first:100){totalCount nodes{commit{messageBody}}}
+      }
+    }
+  }
+}`;
+
+export function collectGithub(db: DatabaseSync, repo: string, since: string, log = console.error) {
+  const [owner, name] = repo.split("/");
+  const up = db.prepare(`INSERT OR REPLACE INTO prs
+    (repo,number,title,state,is_draft,author,head_ref,base_ref,created_at,merged_at,closed_at,additions,deletions,changed_files,commits,codex_rounds,reviews,comments,labels,review_tier,executor,primary_issue)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  let cursor: string | null = null, total = 0;
+  for (;;) {
+    const args = ["api", "graphql", "-f", `query=${QUERY}`, "-F", `owner=${owner}`, "-F", `name=${name}`];
+    if (cursor) args.push("-F", `cursor=${cursor}`);
+    let out = "";
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try { out = execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); break; }
+      catch (e) { if (attempt === 3) throw e; log(`[github] retry ${attempt + 1}`); }
+    }
+    const page = JSON.parse(out).data.repository.pullRequests;
+    let older = false;
+    db.exec("BEGIN");
+    for (const pr of page.nodes) {
+      if (pr.createdAt < since) { older = true; continue; }
+      const body: string = pr.body ?? "";
+      const tier = body.match(/Review tier:\s*\**\s*([DNS])\b/i)?.[1]?.toUpperCase() ?? null;
+      const executor = body.match(/Executor:\s*\**\s*(Codex|Claude|Nico|Juanito|External|Devin|Grok)/i)?.[1] ?? null;
+      const issue = body.match(/Primary issue:\s*(#\d+|LIC-\d+)/i)?.[1] ?? null;
+      const rounds = new Set<string>();
+      for (const c of pr.commits.nodes) {
+        for (const m of (c.commit.messageBody ?? "").matchAll(/codex-review-round-(\d+)/g)) rounds.add(m[1]);
+      }
+      up.run(repo, pr.number, pr.title, pr.state, pr.isDraft ? 1 : 0, pr.author?.login ?? null, pr.headRefName,
+        pr.baseRefName, pr.createdAt, pr.mergedAt, pr.closedAt, pr.additions, pr.deletions, pr.changedFiles,
+        pr.commits.totalCount, rounds.size, pr.reviews.totalCount, pr.comments.totalCount,
+        pr.labels.nodes.map((l: any) => l.name).join(","), tier, executor, issue);
+      total++;
+    }
+    db.exec("COMMIT");
+    if (total % 500 < 50) log(`[github] ${total} PRs`);
+    if (older || !page.pageInfo.hasNextPage) break;
+    cursor = page.pageInfo.endCursor;
+  }
+  log(`[github] ${total} PRs since ${since}`);
+}

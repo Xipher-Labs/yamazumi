@@ -1,0 +1,64 @@
+# Token attribution: from agent sessions to changes
+
+Status: v0 draft. Every rule here is a measurement decision; the report states which
+rule attributed each token, so coverage and confidence are visible, not hidden.
+
+## Units
+
+- **Call**: one model response. The smallest unit with token counts.
+- **Session**: one agent conversation (Claude Code session, Codex rollout, Hermes session…).
+  Sub-agent transcripts belong to their parent session but keep their own `agent_id`.
+- **Change**: one pull request. The server (GitHub) is the source of truth for whether it
+  merged, when, and what it touched. Sessions only provide evidence.
+- **Outcome**: a change that reached production and was not reverted or fixed within the
+  durability window (default 14 days).
+
+## Counting rules (per tool)
+
+| Tool | Source | Rule |
+|---|---|---|
+| Claude Code | `projects/**/<session>.jsonl`, `**/subagents/*.jsonl` | Dedupe by `message.id` (one response is written as several lines); keep the max of each counter. Skip `<synthetic>` model lines. |
+| Codex CLI | `sessions/YYYY/MM/DD/rollout-*.jsonl` | Usage = delta of cumulative `total_token_usage`; first event uses `last_token_usage` (forks start from the parent's total). `input_tokens` includes cached input; store uncached = input − cached. |
+| Hermes / DeepSeek | `state.db` → `sessions` | Session-level totals only (no per-call split). |
+| Grok CLI | `~/.grok/sessions/*/summary.json` | Records branch and commit, but no token counts locally → reported as *unmeasured*. |
+| Devin, cloud agents | none locally | *Unmeasured* until an export/API adapter exists. |
+
+## Attribution ladder (first rule that matches wins, per call)
+
+1. **Branch** (strong): the call's recorded `gitBranch` equals a PR's `headRefName` in the
+   same repository and the call happened before that PR closed (+24 h grace).
+2. **Worktree** (strong): the call's `cwd` was seen by another call with a known branch
+   (a worktree maps to one branch at a time) → apply rule 1 to that branch.
+3. **Session link** (medium): the session recorded exactly one PR (`pr-link` event, or a
+   single dominant PR mention) → the session's unattributed calls go to that PR.
+4. **Coordination** (overhead): sessions whose evidence spans ≥ 4 distinct PRs are
+   orchestrators/coordinators. Their calls are *not* charged to a single PR; they form the
+   overhead pool.
+5. **Unattributed**: everything else, reported as a bucket, never dropped.
+
+Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
+
+## Direct vs fully-loaded cost
+
+- **Direct tokens of a change** = calls attributed by rules 1–3.
+- **Overhead pool** = coordination + unattributed calls in the same period and repo.
+- **Fully-loaded tokens** = direct + overhead allocated pro rata to direct tokens of the
+  changes active in the same day. This is activity-based costing: it keeps the total
+  conserved (Σ fully-loaded = Σ all tokens), so cost per outcome is never understated.
+
+## Cost
+
+Tokens are the primary unit. Dollars are reported two ways and always labelled:
+
+- **API-equivalent $**: measured tokens × published list price per model (config file).
+- **Cash $**: subscription fees amortised over the tokens consumed in the period.
+
+Subscriptions make API-equivalent cost an *opportunity* cost, not a bill.
+
+## Known blind spots (v0)
+
+- Claude Code does not write every billed call to transcripts (some advisor calls, partial
+  sub-agent usage). Measured tokens are a lower bound.
+- Codex rollouts rarely carry a branch; attribution depends on worktree reuse and mentions.
+- Deleted local logs cannot be recovered; the measurable window starts at the oldest
+  surviving transcript per tool.

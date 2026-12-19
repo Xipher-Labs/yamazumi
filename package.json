@@ -1,0 +1,10 @@
+{
+  "name": "agentic-metrics",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Measure agentic software delivery: attribute agent tokens to changes and decompose cost per outcome.",
+  "license": "MIT",
+  "engines": { "node": ">=22.18" },
+  "bin": { "agentic-metrics": "src/cli.ts" }
+}

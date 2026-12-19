@@ -1,0 +1,10 @@
+{
+  "_note": "USD per 1M tokens. PLACEHOLDERS copied from an internal gateway table; verify against current published prices before using any $ figure externally. Longest matching key wins.",
+  "models": {
+    "opus": { "input": 15, "cache_read": 1.5, "cache_write": 18.75, "output": 75 },
+    "fable": { "input": 15, "cache_read": 1.5, "cache_write": 18.75, "output": 75 },
+    "sonnet": { "input": 3, "cache_read": 0.3, "cache_write": 3.75, "output": 15 },
+    "haiku": { "input": 0.8, "cache_read": 0.08, "cache_write": 1, "output": 4 },
+    "gpt-6": { "input": 2, "cache_read": 0.2, "cache_write": 0, "output": 10 }
+  }
+}
