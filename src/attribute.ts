@@ -89,23 +89,72 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       CASE WHEN n_prs < ${minPrs} OR 1.0 * weight / tot >= 0.5 THEN 'focused' ELSE 'coordinator' END AS cls
     FROM ranked WHERE rn = 1;
 
+  -- Orchestrator evidence (optional; see collectors/orca.ts)
+  CREATE TABLE IF NOT EXISTS orca_dispatch (dispatch_id TEXT, run_id TEXT, task_id TEXT, role TEXT, tool TEXT,
+    session_id TEXT, j0 REAL, j1 REAL, worktree TEXT, title TEXT, pr_refs TEXT, issue_refs TEXT, status TEXT);
+
+  -- dispatch -> PR: explicit PR reference first, else the PR whose Primary issue matches
+  DROP TABLE IF EXISTS dispatch_pr;
+  CREATE TABLE dispatch_pr AS
+    WITH d AS (SELECT DISTINCT dispatch_id, j0, pr_refs, issue_refs FROM orca_dispatch WHERE role = 'worker'),
+    explicit AS (
+      SELECT d.dispatch_id, CAST(je.value AS INTEGER) AS pr,
+        row_number() OVER (PARTITION BY d.dispatch_id ORDER BY je.key) rn
+      FROM d, json_each(d.pr_refs) je
+      JOIN prs p ON p.repo = '${repo}' AND p.number = CAST(je.value AS INTEGER)),
+    via_issue AS (
+      SELECT d.dispatch_id, p.number AS pr,
+        row_number() OVER (PARTITION BY d.dispatch_id ORDER BY je.key, abs(julianday(p.created_at) - d.j0)) rn
+      FROM d, json_each(d.issue_refs) je
+      JOIN prs p ON p.repo = '${repo}'
+        AND p.primary_issue = CASE WHEN je.value LIKE 'LIC-%' THEN je.value ELSE '#' || je.value END
+        AND julianday(p.created_at) BETWEEN d.j0 - 7 AND d.j0 + 7)
+    SELECT d.dispatch_id, coalesce(e.pr, i.pr) AS pr, CASE WHEN e.pr IS NOT NULL THEN 'pr-ref' ELSE 'issue-ref' END AS via
+    FROM d
+    LEFT JOIN explicit e ON e.dispatch_id = d.dispatch_id AND e.rn = 1
+    LEFT JOIN via_issue i ON i.dispatch_id = d.dispatch_id AND i.rn = 1
+    WHERE coalesce(e.pr, i.pr) IS NOT NULL;
+
+  -- call -> dispatch: worker session and call inside the dispatch window (latest start wins)
+  DROP TABLE IF EXISTS call_dispatch;
+  CREATE TABLE call_dispatch AS
+    WITH m AS (
+      SELECT c.tool, c.call_id, dp.pr,
+        row_number() OVER (PARTITION BY c.tool, c.call_id ORDER BY o.j0 DESC) rn
+      FROM llm_calls c
+      JOIN orca_dispatch o ON o.role = 'worker' AND o.tool = c.tool AND o.session_id = c.session_id
+        AND julianday(c.ts) BETWEEN o.j0 AND o.j1 + 0.02
+      JOIN dispatch_pr dp ON dp.dispatch_id = o.dispatch_id)
+    SELECT tool, call_id, pr FROM m WHERE rn = 1;
+  CREATE INDEX ix_cd ON call_dispatch(tool, call_id);
+
+  -- sessions Orca knows only as coordinators (never as workers)
+  DROP TABLE IF EXISTS orca_coordinators;
+  CREATE TABLE orca_coordinators AS
+    SELECT DISTINCT tool, session_id FROM orca_dispatch WHERE role = 'coordinator'
+    EXCEPT SELECT DISTINCT tool, session_id FROM orca_dispatch WHERE role = 'worker';
+
   DROP TABLE IF EXISTS call_attr;
   CREATE TABLE call_attr AS
     SELECT c.tool, c.call_id,
       CASE
         WHEN pb.pr_rec IS NOT NULL THEN pb.pr_rec
+        WHEN cd.pr IS NOT NULL THEN cd.pr
         WHEN pb.pr_wt IS NOT NULL THEN pb.pr_wt
-        WHEN sc.cls = 'focused' THEN sc.top_pr
+        WHEN oc.session_id IS NULL AND sc.cls = 'focused' THEN sc.top_pr
       END AS pr_number,
       CASE
         WHEN pb.pr_rec IS NOT NULL THEN '1-branch'
-        WHEN pb.pr_wt IS NOT NULL THEN '2-worktree'
-        WHEN sc.cls = 'focused' THEN '3-session'
-        WHEN sc.cls = 'coordinator' THEN '4-coordination'
-        ELSE '5-unattributed'
+        WHEN cd.pr IS NOT NULL THEN '2-orca-dispatch'
+        WHEN pb.pr_wt IS NOT NULL THEN '3-worktree'
+        WHEN oc.session_id IS NULL AND sc.cls = 'focused' THEN '4-session'
+        WHEN oc.session_id IS NOT NULL OR sc.cls = 'coordinator' THEN '5-coordination'
+        ELSE '6-unattributed'
       END AS rule
     FROM llm_calls c
     JOIN call_pr_branch pb USING(tool, call_id)
+    LEFT JOIN call_dispatch cd ON cd.tool = c.tool AND cd.call_id = c.call_id
+    LEFT JOIN orca_coordinators oc ON oc.tool = c.tool AND oc.session_id = c.session_id
     LEFT JOIN session_class sc ON sc.tool = c.tool AND sc.session_id = c.session_id;
   CREATE INDEX ix_attr ON call_attr(tool, call_id);
   `);

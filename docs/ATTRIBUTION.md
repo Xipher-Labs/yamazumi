@@ -27,14 +27,31 @@ rule attributed each token, so coverage and confidence are visible, not hidden.
 
 1. **Branch** (strong): the call's recorded `gitBranch` equals a PR's `headRefName` in the
    same repository and the call happened before that PR closed (+24 h grace).
-2. **Worktree** (strong): the call's `cwd` was seen by another call with a known branch
-   (a worktree maps to one branch at a time) → apply rule 1 to that branch.
-3. **Session link** (medium): the session recorded exactly one PR (`pr-link` event, or a
-   single dominant PR mention) → the session's unattributed calls go to that PR.
-4. **Coordination** (overhead): sessions whose evidence spans ≥ 4 distinct PRs are
-   orchestrators/coordinators. Their calls are *not* charged to a single PR; they form the
-   overhead pool.
-5. **Unattributed**: everything else, reported as a bucket, never dropped.
+2. **Orchestrator dispatch** (strong): the orchestrator recorded that this session was the
+   worker for a task, and the call falls inside that dispatch's time window. The task text
+   names the PR (or an issue that a PR declares as its primary issue). Adapter: Orca
+   (`collectors/orca.ts`, read-only).
+3. **Worktree** (strong): the call's `cwd` was seen by another call with a known branch
+   (a worktree maps to one branch at a time) -> apply rule 1 to that branch.
+4. **Session** (medium): one PR holds >= 50% of the session's evidence (`pr-link` events,
+   PR mentions in tool calls, branches it worked on) -> the session's remaining calls go there.
+5. **Coordination** (overhead): sessions the orchestrator knows only as coordinators, and
+   sessions whose evidence is spread over many PRs. Not charged to a single change.
+6. **Unattributed**: everything else, reported as a bucket, never dropped.
+
+### Validation against orchestrator truth (Licitar, 2026-12-12..19)
+
+Calls with an orchestrator dispatch (rule 2) were used to score the weaker rules on the same
+calls:
+
+| Rule | Tool | Calls | Agrees with dispatch |
+|---|---|---|---|
+| Worktree | Claude Code | 61 | 84% |
+| Session | Claude Code | 550 | 59% |
+| Session | Codex | 2,504 | 93% |
+
+Session attribution is reliable for Codex and weak for Claude Code (long Claude sessions touch
+several PRs), so Claude session-attributed spend should be read as approximate.
 
 Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
 

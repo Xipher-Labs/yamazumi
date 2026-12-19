@@ -110,7 +110,7 @@ export function report(db: DatabaseSync, repo: string, from: string, to: string,
   out.push("");
 
   // 5. Overhead: coordination + unattributed vs direct
-  const ov = all<any>(`SELECT CASE WHEN a.rule IN ('1-branch','2-worktree','3-session') THEN 'direct' ELSE a.rule END k, sum(c.output_tokens) o
+  const ov = all<any>(`SELECT CASE WHEN a.rule NOT LIKE '%coordination' AND a.rule NOT LIKE '%unattributed' THEN 'direct' ELSE a.rule END k, sum(c.output_tokens) o
      FROM scoped_calls c JOIN call_attr a USING(tool, call_id) WHERE c.ts BETWEEN ? AND ? GROUP BY 1`, from, to);
   const direct = ov.find((r) => r.k === "direct")?.o ?? 0, total = ov.reduce((a, r) => a + r.o, 0);
   out.push("## 5. Overhead multiplier", "", `Total output / direct output = **${fmt(total / direct, 2)}x** (1.00 = every token charged to a change).`, "");

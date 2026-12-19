@@ -7,6 +7,7 @@ import { openDb } from "./db.ts";
 import { collectClaude } from "./collectors/claude.ts";
 import { collectCodex } from "./collectors/codex.ts";
 import { collectGithub } from "./collectors/github.ts";
+import { collectOrca } from "./collectors/orca.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { writeFileSync } from "node:fs";
@@ -28,6 +29,7 @@ const { values, positionals } = parseArgs({
     "cohort-from": { type: "string" },
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
+    "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
 
@@ -43,6 +45,9 @@ if (cmd === "collect" || cmd === "collect:local") {
   const sel = { k, n: nShards, since: values["files-since"] ? Date.parse(values["files-since"]) : 0 };
   await collectClaude(db, claudeRoots.filter(existsSync), repo, console.error, sel);
   await collectCodex(db, codexRoots.filter(existsSync), repo, console.error, sel);
+}
+if (cmd === "collect" || cmd === "collect:orca") {
+  collectOrca(db, values["orca-dir"]!);
 }
 if (cmd === "collect" || cmd === "collect:github") {
   collectGithub(db, repo, values.since!);
