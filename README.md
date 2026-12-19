@@ -4,6 +4,8 @@ A measurement framework and a small local CLI for agentic software delivery.
 
 - **Framework**: [docs/FRAMEWORK.md](docs/FRAMEWORK.md) — five dimensions, base metrics, and
   composite metrics that decompose (cost per outcome = Overhead × Intensity ÷ Yield).
+- **Stack**: [docs/STACK.md](docs/STACK.md) — reuses agent OpenTelemetry, an OTel
+  Collector and Apache DevLake; Yamazumi adds attribution and composite metrics.
 - **Attribution method**: [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) — how agent tokens are
   counted once and charged to pull requests.
 
@@ -18,5 +20,6 @@ node src/cli.ts attribute      --repo owner/name
 node src/cli.ts report         --repo owner/name --from 2026-11-20 --to 2026-12-20 --out out/report.md
 ```
 
-Supported today: Claude Code transcripts, Codex CLI rollouts, GitHub pull requests.
+Supported today: Claude Code and Codex (OpenTelemetry and transcripts), Orca dispatch records,
+GitHub pull requests, export to Apache DevLake.
 Status: v0, private.

@@ -13,7 +13,8 @@ services:
       MYSQL_USER: merico
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
       TZ: UTC
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --skip-log-bin
+    # Local, rebuildable analytics DB: trade crash durability for fast DDL (DevLake runs ~450 migrations).
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --skip-log-bin --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=OFF --innodb-flush-method=O_DIRECT_NO_FSYNC
 
   devlake:
     image: apache/devlake:v1.0.3

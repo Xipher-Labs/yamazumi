@@ -11,6 +11,7 @@ import { collectOrca } from "./collectors/orca.ts";
 import { collectOtel } from "./collectors/otel.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
+import { exportDevlake } from "./export-devlake.ts";
 import { writeFileSync } from "node:fs";
 
 const { values, positionals } = parseArgs({
@@ -30,6 +31,7 @@ const { values, positionals } = parseArgs({
     "cohort-from": { type: "string" },
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
+    "devlake-env": { type: "string", default: new URL("../deploy/.env", import.meta.url).pathname },
     "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
@@ -68,4 +70,7 @@ if (cmd === "attribute" || cmd === "report") {
     console.log(md);
   }
 }
-if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:otel|collect:orca|collect:github|attribute|report> --repo owner/name");
+if (cmd === "export:devlake") {
+  await exportDevlake(db, repo, values.prices!, values["devlake-env"]!);
+}
+if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:otel|collect:orca|collect:github|attribute|report|export:devlake> --repo owner/name");
