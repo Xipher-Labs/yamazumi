@@ -35,6 +35,15 @@ What Yamazumi builds, because no tool covers it:
 4. **Composite metrics.** SQL views that join cost with DevLake delivery data
    (deploy/sql/yamazumi-views.sql).
 
+DevLake 1.0 also ships AI plugins (`claude_code`, `gh-copilot`, `cursor`, `kiro`). The
+`claude_code` plugin reads Anthropic's organization analytics API (Team/Enterprise admin
+key): daily per-user counts of sessions, commits, PRs and lines. It has no tokens, no
+cost and no per-PR attribution, and does not cover individual subscriptions, so it
+complements Yamazumi rather than replacing it.
+
+The DevLake Grafana image ships an empty datasource file; `deploy/grafana/datasource.yml`
+restores it (uid `devlake-mysql-api`), which also fixes DevLake's bundled dashboards.
+
 Rejected after review: hosted LLM observability platforms (trace-oriented, no PR join,
 cloud-only data), API-key cost dashboards (no subscription usage, no PR join).
 

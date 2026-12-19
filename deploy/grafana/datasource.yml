@@ -1,0 +1,13 @@
+# The DevLake dashboard image ships an empty datasource file; this restores the MySQL
+# datasource under the uid its bundled dashboards expect.
+apiVersion: 1
+datasources:
+  - name: mysql
+    uid: devlake-mysql-api
+    type: mysql
+    access: proxy
+    url: ${MYSQL_URL}
+    user: ${MYSQL_USER}
+    isDefault: true
+    jsonData: { database: "${MYSQL_DATABASE}", timezone: UTC }
+    secureJsonData: { password: "${MYSQL_PASSWORD}" }
