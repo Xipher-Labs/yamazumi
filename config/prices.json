@@ -1,10 +1,59 @@
 {
-  "_note": "USD per 1M tokens. PLACEHOLDERS copied from an internal gateway table; verify against current published prices before using any $ figure externally. Longest matching key wins.",
+  "_note": "USD per 1M tokens. Source: LiteLLM model_prices_and_context_window.json (via CodeBurn's cache), read 2026-12-19. Long-context tiers and fast-mode multipliers are not applied (lower bound). Longest matching key wins.",
   "models": {
-    "opus": { "input": 15, "cache_read": 1.5, "cache_write": 18.75, "output": 75 },
-    "fable": { "input": 15, "cache_read": 1.5, "cache_write": 18.75, "output": 75 },
-    "sonnet": { "input": 3, "cache_read": 0.3, "cache_write": 3.75, "output": 15 },
-    "haiku": { "input": 0.8, "cache_read": 0.08, "cache_write": 1, "output": 4 },
-    "gpt-6": { "input": 2, "cache_read": 0.2, "cache_write": 0, "output": 10 }
+    "claude-opus-5-5": {
+      "input": 4.0,
+      "cache_read": 0.2,
+      "cache_write": 5.0,
+      "output": 20.0
+    },
+    "claude-sonnet-5-5": {
+      "input": 2.0,
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "output": 10.0
+    },
+    "claude-fable-5-2": {
+      "input": 8.0,
+      "cache_read": 0.2,
+      "cache_write": 10.0,
+      "output": 40.0
+    },
+    "claude-haiku-5-5": {
+      "input": 0.1,
+      "cache_read": 0.01,
+      "cache_write": 0.125,
+      "output": 0.5
+    },
+    "gpt-6.2-sol": {
+      "input": 2.0,
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "output": 10.0
+    },
+    "gpt-6.3-astra": {
+      "input": 8.0,
+      "cache_read": 0.4,
+      "cache_write": 10.0,
+      "output": 40.0
+    },
+    "gpt-6.1-terra": {
+      "input": 1.0,
+      "cache_read": 0.05,
+      "cache_write": 1.25,
+      "output": 5.0
+    },
+    "gpt-6.2-astra": {
+      "input": 8.0,
+      "cache_read": 0.4,
+      "cache_write": 10.0,
+      "output": 40.0
+    },
+    "gpt-6.1-sol": {
+      "input": 2.0,
+      "cache_read": 0.1,
+      "cache_write": 2.5,
+      "output": 10.0
+    }
   }
 }
