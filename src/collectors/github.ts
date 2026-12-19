@@ -12,6 +12,18 @@ const QUERY = `query($owner:String!,$name:String!,$cursor:String){
         labels(first:20){nodes{name}}
         reviews{totalCount} comments{totalCount}
         commits(first:100){totalCount nodes{commit{messageBody}}}
+        timelineItems(first:100, itemTypes:[READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT, AUTO_MERGE_ENABLED_EVENT,
+            ADDED_TO_MERGE_QUEUE_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT, MERGED_EVENT]){
+          nodes{
+            __typename
+            ... on ReadyForReviewEvent{createdAt}
+            ... on ConvertToDraftEvent{createdAt}
+            ... on AutoMergeEnabledEvent{createdAt}
+            ... on AddedToMergeQueueEvent{createdAt}
+            ... on RemovedFromMergeQueueEvent{createdAt reason}
+            ... on MergedEvent{createdAt}
+          }
+        }
       }
     }
   }
@@ -22,6 +34,9 @@ export function collectGithub(db: DatabaseSync, repo: string, since: string, log
   const up = db.prepare(`INSERT OR REPLACE INTO prs
     (repo,number,title,state,is_draft,author,head_ref,base_ref,created_at,merged_at,closed_at,additions,deletions,changed_files,commits,codex_rounds,reviews,comments,labels,review_tier,executor,primary_issue)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  // Lifecycle events DevLake does not model: draft/ready, auto-merge, merge queue in/out.
+  const delEv = db.prepare("DELETE FROM pr_events WHERE repo = ? AND number = ?");
+  const upEv = db.prepare("INSERT OR IGNORE INTO pr_events(repo,number,kind,at,detail) VALUES (?,?,?,?,?)");
   let cursor: string | null = null, total = 0;
   for (;;) {
     const args = ["api", "graphql", "-f", `query=${QUERY}`, "-F", `owner=${owner}`, "-F", `name=${name}`];
@@ -48,6 +63,10 @@ export function collectGithub(db: DatabaseSync, repo: string, since: string, log
         pr.baseRefName, pr.createdAt, pr.mergedAt, pr.closedAt, pr.additions, pr.deletions, pr.changedFiles,
         pr.commits.totalCount, rounds.size, pr.reviews.totalCount, pr.comments.totalCount,
         pr.labels.nodes.map((l: any) => l.name).join(","), tier, executor, issue);
+      delEv.run(repo, pr.number);
+      for (const ev of pr.timelineItems?.nodes ?? []) {
+        if (ev?.createdAt) upEv.run(repo, pr.number, ev.__typename, ev.createdAt, ev.reason ?? null);
+      }
       total++;
     }
     db.exec("COMMIT");

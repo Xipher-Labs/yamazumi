@@ -29,7 +29,11 @@ CREATE TABLE IF NOT EXISTS yz_coord_alloc (
   tool VARCHAR(32) NOT NULL, session_id VARCHAR(191) NOT NULL, repo VARCHAR(191) NOT NULL, pr_number INT NOT NULL,
   share DOUBLE NOT NULL, PRIMARY KEY (tool, session_id, pr_number), KEY (repo, pr_number)
 );
-DELETE FROM yz_calls; DELETE FROM yz_pr_meta; DELETE FROM yz_coord_alloc;
+CREATE TABLE IF NOT EXISTS yz_pr_events (
+  repo VARCHAR(191) NOT NULL, number INT NOT NULL, kind VARCHAR(64) NOT NULL, at DATETIME NOT NULL, detail VARCHAR(64),
+  PRIMARY KEY (repo, number, kind, at)
+);
+DELETE FROM yz_calls; DELETE FROM yz_pr_meta; DELETE FROM yz_coord_alloc; DELETE FROM yz_pr_events;
 `;
 
 const q = (v: unknown): string => {
@@ -83,6 +87,10 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
   const prs = db.prepare("SELECT number, review_tier, executor, primary_issue, codex_rounds FROM prs WHERE repo = ?").all(repo) as any[];
   for (let i = 0; i < prs.length; i += 2000) {
     await write(`INSERT INTO yz_pr_meta VALUES ${prs.slice(i, i + 2000).map((p) => `(${[repo, p.number, p.review_tier, p.executor, p.primary_issue, p.codex_rounds].map(q).join(",")})`).join(",")};\n`);
+  }
+  const evs = db.prepare("SELECT repo, number, kind, at, detail FROM pr_events WHERE repo = ?").all(repo) as any[];
+  for (let i = 0; i < evs.length; i += 2000) {
+    await write(`INSERT INTO yz_pr_events VALUES ${evs.slice(i, i + 2000).map((e) => `(${[e.repo, e.number, e.kind, String(e.at).replace("T", " ").replace("Z", "").slice(0, 19), e.detail].map(q).join(",")})`).join(",")};\n`);
   }
   if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='coord_alloc'").get()) {
     const alloc = db.prepare("SELECT tool, session_id, pr_number, share FROM coord_alloc").all() as any[];

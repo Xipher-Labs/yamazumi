@@ -61,3 +61,13 @@ LEFT JOIN (
          sum(CASE WHEN merged_date IS NULL AND closed_date IS NOT NULL THEN direct_cost_usd ELSE 0 END) AS cost_on_closed
   FROM yz_pr WHERE closed_date IS NOT NULL GROUP BY week
 ) o ON o.week = s.week;
+
+-- Merge queue stints: each add paired with the next removal (reason: merged, manual, failed_checks, ...).
+CREATE OR REPLACE VIEW yz_queue_stint AS
+WITH a AS (SELECT repo, number, at, ROW_NUMBER() OVER (PARTITION BY repo, number ORDER BY at) AS k
+           FROM yz_pr_events WHERE kind = 'AddedToMergeQueueEvent'),
+     r AS (SELECT repo, number, at, detail, ROW_NUMBER() OVER (PARTITION BY repo, number ORDER BY at) AS k
+           FROM yz_pr_events WHERE kind = 'RemovedFromMergeQueueEvent')
+SELECT a.repo, a.number, a.k AS entry, a.at AS added_at, r.at AS removed_at, r.detail AS outcome,
+       TIMESTAMPDIFF(SECOND, a.at, r.at) / 60.0 AS minutes
+FROM a LEFT JOIN r ON r.repo = a.repo AND r.number = a.number AND r.k = a.k;

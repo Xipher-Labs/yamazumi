@@ -266,6 +266,34 @@
       "rawSql": "SELECT tool, coalesce(query_source,'(transcript)') AS query_source, count(*) AS calls, round(sum(api_cost_usd),2) AS cost_usd FROM yz_calls WHERE in_scope=1 AND $__timeFilter(ts) GROUP BY 1,2 ORDER BY cost_usd DESC"
      }
     ]
+   },
+   {
+    "id": 8,
+    "type": "table",
+    "title": "Merge queue stints by outcome",
+    "datasource": {
+     "type": "mysql",
+     "uid": "${DS}"
+    },
+    "gridPos": {
+     "x": 0,
+     "y": 34,
+     "w": 24,
+     "h": 7
+    },
+    "targets": [
+     {
+      "refId": "A",
+      "datasource": {
+       "type": "mysql",
+       "uid": "${DS}"
+      },
+      "format": "table",
+      "rawQuery": true,
+      "editorMode": "code",
+      "rawSql": "SELECT outcome, count(*) AS stints, count(DISTINCT number) AS prs, round(avg(minutes),1) AS avg_minutes, round(sum(minutes)/60,1) AS queue_hours FROM yz_queue_stint WHERE $__timeFilter(added_at) GROUP BY outcome ORDER BY stints DESC"
+     }
+    ]
    }
   ]
  },

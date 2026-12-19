@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS prs (
   primary_issue TEXT,
   PRIMARY KEY (repo, number)
 );
+CREATE TABLE IF NOT EXISTS pr_events (
+  repo TEXT NOT NULL,
+  number INTEGER NOT NULL,
+  kind TEXT NOT NULL,            -- GraphQL timeline type: ReadyForReviewEvent, AddedToMergeQueueEvent, ...
+  at TEXT NOT NULL,
+  detail TEXT,                   -- RemovedFromMergeQueueEvent.reason
+  PRIMARY KEY (repo, number, kind, at)
+);
 CREATE TABLE IF NOT EXISTS ingest_files (
   path TEXT PRIMARY KEY,
   size INTEGER,
