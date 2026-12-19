@@ -57,7 +57,7 @@ Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
 
 ## Direct vs fully-loaded cost
 
-- **Direct tokens of a change** = calls attributed by rules 1–3.
+- **Direct tokens of a change** = calls attributed by rules 1–4.
 - **Overhead pool** = coordination + unattributed calls in the same period and repo.
 - **Fully-loaded tokens** = direct + overhead allocated pro rata to direct tokens of the
   changes active in the same day. This is activity-based costing: it keeps the total
