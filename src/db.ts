@@ -79,7 +79,22 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec("PRAGMA busy_timeout=60000; PRAGMA journal_mode=WAL; PRAGMA synchronous=OFF;");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+/** Additive column migrations for databases created by earlier versions. */
+function migrate(db: DatabaseSync): void {
+  const cols = new Set((db.prepare("PRAGMA table_info(llm_calls)").all() as { name: string }[]).map((c) => c.name));
+  const add: [string, string][] = [
+    ["source", "TEXT NOT NULL DEFAULT 'log'"], // log (agent transcript) | otel (OpenTelemetry)
+    ["request_id", "TEXT"],                    // provider request id, shared by both sources
+    ["cost_usd", "REAL"],                      // cost reported by the agent itself (otel only)
+    ["query_source", "TEXT"],                  // why the agent called the model (otel only)
+  ];
+  for (const [name, def] of add) if (!cols.has(name)) db.exec(`ALTER TABLE llm_calls ADD COLUMN ${name} ${def}`);
+  db.exec("CREATE INDEX IF NOT EXISTS llm_calls_request ON llm_calls(tool, request_id)");
+  db.exec("CREATE INDEX IF NOT EXISTS llm_calls_session ON llm_calls(tool, session_id, source)");
 }
 
 /** Skip files already ingested with the same size+mtime. */

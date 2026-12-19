@@ -1,15 +1,16 @@
-# PILOT — a measurement framework for agentic software delivery
+# Yamazumi — a measurement framework for agentic software delivery
 
-> Working name only: "PILOT" collides with the PILOT strategies in the ParallelPilot paper
-> (parallel AI coding, arxiv 2609.33113). To be renamed. Status: v0 draft for internal review.
+> A *yamazumi* chart is the lean tool that stacks the work content of each process step to
+> show where time and effort pile up. This framework does the same for changes built by
+> agents: it stacks tokens, waits and rework per change. Status: v0 draft for internal review.
 
 **Thesis.** When implementation becomes cheap, delivery is limited by how much change a
-system can verify, integrate and keep. PILOT measures that system, not the agents: what a
+system can verify, integrate and keep. Yamazumi measures that system, not the agents: what a
 change costs, how much of the attempted work survives, where time is lost waiting, and how
 much spend is not tied to any change.
 
-PILOT complements DORA. DORA's metrics (lead time, deployment frequency, change fail rate,
-recovery time, rework) stay valid; PILOT adds the economics and verification layer that
+Yamazumi complements DORA. DORA's metrics (lead time, deployment frequency, change fail rate,
+recovery time, rework) stay valid; Yamazumi adds the economics and verification layer that
 appears when agents produce most of the changes.
 
 ## Units

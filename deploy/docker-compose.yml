@@ -1,0 +1,77 @@
+# Yamazumi local stack: Apache DevLake (delivery data + DORA) and an OpenTelemetry
+# Collector (agent token telemetry). Every port binds to 127.0.0.1; nothing is exposed.
+name: yamazumi
+services:
+  mysql:
+    image: mysql:8
+    restart: unless-stopped
+    ports: ["127.0.0.1:3306:3306"]
+    volumes: [mysql-storage:/var/lib/mysql]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: lake
+      MYSQL_USER: merico
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: UTC
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin --skip-log-bin
+
+  devlake:
+    image: apache/devlake:v1.0.3
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: [devlake-log:/app/logs]
+    environment:
+      DB_URL: mysql://merico:${MYSQL_PASSWORD}@mysql:3306/lake?charset=utf8mb4&parseTime=True&loc=UTC
+      ENCRYPTION_SECRET: ${ENCRYPTION_SECRET}
+      PLUGIN_DIR: bin/plugins
+      LOGGING_DIR: /app/logs
+      MODE: release
+      API_TIMEOUT: 120s
+      API_RETRY: 3
+      API_REQUESTS_PER_HOUR: 10000
+      PIPELINE_MAX_PARALLEL: 1
+      TZ: UTC
+    depends_on: [mysql]
+
+  grafana:
+    image: apache/devlake-dashboard:v1.0.3
+    restart: unless-stopped
+    ports: ["127.0.0.1:3002:3000"]
+    volumes: [grafana-storage:/var/lib/grafana]
+    environment:
+      GF_SERVER_ROOT_URL: http://localhost:4000/grafana
+      MYSQL_URL: mysql:3306
+      MYSQL_DATABASE: lake
+      MYSQL_USER: merico
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      TZ: UTC
+    depends_on: [mysql]
+
+  config-ui:
+    image: apache/devlake-config-ui:v1.0.3
+    restart: unless-stopped
+    ports: ["127.0.0.1:4000:4000"]
+    environment:
+      DEVLAKE_ENDPOINT: devlake:8080
+      GRAFANA_ENDPOINT: grafana:3000
+      TZ: UTC
+    depends_on: [devlake]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.142.0
+    restart: unless-stopped
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+      - ${YAMAZUMI_DATA}/otel:/data
+
+volumes:
+  mysql-storage:
+  grafana-storage:
+  devlake-log:
+
+networks:
+  default:
+    ipam:
+      config: [{ subnet: 10.217.42.0/24 }]

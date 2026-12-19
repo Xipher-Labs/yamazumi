@@ -1,0 +1,25 @@
+# Receives OTLP from Claude Code, Codex and other agents and appends it to local JSONL
+# files that `yamazumi collect:otel` loads. No prompt text is collected (agents default
+# to redacting it, and Yamazumi never enables it).
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: 0.0.0.0:4317 }
+      http: { endpoint: 0.0.0.0:4318 }
+processors:
+  batch: { timeout: 5s }
+exporters:
+  file/logs:
+    path: /data/logs.jsonl
+    rotation: { max_megabytes: 200, max_backups: 100 }
+  file/metrics:
+    path: /data/metrics.jsonl
+    rotation: { max_megabytes: 200, max_backups: 100 }
+  file/traces:
+    path: /data/traces.jsonl
+    rotation: { max_megabytes: 200, max_backups: 100 }
+service:
+  pipelines:
+    logs:    { receivers: [otlp], processors: [batch], exporters: [file/logs] }
+    metrics: { receivers: [otlp], processors: [batch], exporters: [file/metrics] }
+    traces:  { receivers: [otlp], processors: [batch], exporters: [file/traces] }

@@ -14,7 +14,7 @@ import { n, prMentionRegexes, readLines, statOrNull, walkJsonl } from "../util.t
 
 type Call = {
   id: string; session: string; agent: string | null; ts: string; model: string | null;
-  cwd: string | null; branch: string | null;
+  cwd: string | null; branch: string | null; req: string | null;
   inp: number; cr: number; cw: number; out: number; reas: number; lines: number;
 };
 
@@ -22,15 +22,18 @@ export async function collectClaude(db: DatabaseSync, roots: string[], repo: str
   const files = roots.flatMap((r) => walkJsonl(r)).filter((_, i) => i % sel.n === sel.k);
   log(`[claude] ${files.length} transcript files`);
   const upsert = db.prepare(`INSERT INTO llm_calls
-    (tool,call_id,session_id,agent_id,ts,model,cwd,branch,input_tokens,cache_read_tokens,cache_write_tokens,output_tokens,reasoning_tokens,raw_lines)
-    VALUES ('claude-code',?,?,?,?,?,?,?,?,?,?,?,?,?)
+    (tool,call_id,session_id,agent_id,ts,model,cwd,branch,input_tokens,cache_read_tokens,cache_write_tokens,output_tokens,reasoning_tokens,raw_lines,request_id)
+    VALUES ('claude-code',?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(tool,call_id) DO UPDATE SET
       input_tokens=max(input_tokens,excluded.input_tokens),
       cache_read_tokens=max(cache_read_tokens,excluded.cache_read_tokens),
       cache_write_tokens=max(cache_write_tokens,excluded.cache_write_tokens),
       output_tokens=max(output_tokens,excluded.output_tokens),
       reasoning_tokens=max(reasoning_tokens,excluded.reasoning_tokens),
-      raw_lines=max(raw_lines,excluded.raw_lines)`);
+      raw_lines=max(raw_lines,excluded.raw_lines),
+      request_id=coalesce(request_id,excluded.request_id)`);
+  // A transcript row carries cwd/branch, so it replaces the OpenTelemetry row of the same request.
+  const dropOtel = db.prepare("DELETE FROM llm_calls WHERE tool='claude-code' AND source='otel' AND request_id=?");
   const upSession = db.prepare(`INSERT OR IGNORE INTO sessions(tool,session_id,parent_session_id,originator,start_cwd,start_branch,source_file)
     VALUES ('claude-code',?,?,?,?,?,?)`);
   const upEvidence = db.prepare(`INSERT INTO session_pr_evidence(tool,session_id,repo,pr_number,kind,hits)
@@ -79,7 +82,7 @@ export async function collectClaude(db: DatabaseSync, roots: string[], repo: str
       const cur = calls.get(id);
       const c: Call = {
         id, session: o.sessionId, agent: isSub ? (o.agentId ?? null) : null, ts: o.timestamp,
-        model: o.message.model ?? null, cwd: o.cwd ?? null, branch: o.gitBranch ?? null,
+        model: o.message.model ?? null, cwd: o.cwd ?? null, branch: o.gitBranch ?? null, req: o.requestId ?? null,
         inp: n(u.input_tokens), cr: n(u.cache_read_input_tokens), cw: n(u.cache_creation_input_tokens),
         out: n(u.output_tokens), reas: n(u.output_tokens_details?.thinking_tokens), lines: 1,
       };
@@ -91,7 +94,8 @@ export async function collectClaude(db: DatabaseSync, roots: string[], repo: str
     db.exec("BEGIN");
     for (const c of calls.values()) {
       if (c.model === "<synthetic>") continue;
-      upsert.run(c.id, c.session, c.agent, c.ts, c.model, c.cwd, c.branch, c.inp, c.cr, c.cw, c.out, c.reas, c.lines);
+      upsert.run(c.id, c.session, c.agent, c.ts, c.model, c.cwd, c.branch, c.inp, c.cr, c.cw, c.out, c.reas, c.lines, c.req);
+      if (c.req) dropOtel.run(c.req);
     }
     if (sessionId) {
       upSession.run(sessionId, null, isSub ? "subagent-file" : "main", firstCwd, firstBranch, file);

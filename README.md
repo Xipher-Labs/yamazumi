@@ -1,4 +1,4 @@
-# agentic-metrics (working name)
+# Yamazumi
 
 A measurement framework and a small local CLI for agentic software delivery.
 

@@ -8,6 +8,7 @@ import { collectClaude } from "./collectors/claude.ts";
 import { collectCodex } from "./collectors/codex.ts";
 import { collectGithub } from "./collectors/github.ts";
 import { collectOrca } from "./collectors/orca.ts";
+import { collectOtel } from "./collectors/otel.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { writeFileSync } from "node:fs";
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
-    db: { type: "string", default: join(homedir(), ".local/share/agentic-metrics/metrics.db") },
+    db: { type: "string", default: join(homedir(), ".local/share/yamazumi/metrics.db") },
     repo: { type: "string" },
     since: { type: "string", default: "2026-08-13" },
     "claude-root": { type: "string", multiple: true },
@@ -29,6 +30,7 @@ const { values, positionals } = parseArgs({
     "cohort-from": { type: "string" },
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
+    "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
@@ -45,6 +47,9 @@ if (cmd === "collect" || cmd === "collect:local") {
   const sel = { k, n: nShards, since: values["files-since"] ? Date.parse(values["files-since"]) : 0 };
   await collectClaude(db, claudeRoots.filter(existsSync), repo, console.error, sel);
   await collectCodex(db, codexRoots.filter(existsSync), repo, console.error, sel);
+}
+if (cmd === "collect" || cmd === "collect:otel") {
+  await collectOtel(db, values["otel-dir"]!);
 }
 if (cmd === "collect" || cmd === "collect:orca") {
   collectOrca(db, values["orca-dir"]!);
@@ -63,4 +68,4 @@ if (cmd === "attribute" || cmd === "report") {
     console.log(md);
   }
 }
-if (!cmd) console.error("usage: agentic-metrics <collect|collect:local|collect:github> --repo owner/name");
+if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:otel|collect:orca|collect:github|attribute|report> --repo owner/name");
