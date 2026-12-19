@@ -12,7 +12,9 @@ SELECT r.name AS repo, pr.pull_request_key AS number, pr.id AS pr_id, pr.title, 
        coalesce(c.output_tokens, 0) AS output_tokens,
        coalesce(c.api_cost_usd, 0) AS direct_cost_usd,
        coalesce(c.claude_output, 0) AS claude_output_tokens,
-       coalesce(c.codex_output, 0) AS codex_output_tokens
+       coalesce(c.codex_output, 0) AS codex_output_tokens,
+       coalesce(k.coordination_cost_usd, 0) AS coordination_cost_usd,
+       coalesce(c.api_cost_usd, 0) + coalesce(k.coordination_cost_usd, 0) AS loaded_cost_usd
 FROM pull_requests pr
 JOIN repos r ON r.id = pr.base_repo_id
 LEFT JOIN yz_pr_meta m ON m.repo = r.name AND m.number = pr.pull_request_key
@@ -22,7 +24,15 @@ LEFT JOIN (
          sum(CASE WHEN tool = 'claude-code' THEN output_tokens END) AS claude_output,
          sum(CASE WHEN tool = 'codex' THEN output_tokens + reasoning_tokens END) AS codex_output
   FROM yz_calls WHERE rule NOT IN ('5-coordination', '6-unattributed') GROUP BY repo, pr_number
-) c ON c.repo = r.name AND c.pr_number = pr.pull_request_key;
+) c ON c.repo = r.name AND c.pr_number = pr.pull_request_key
+LEFT JOIN (
+  -- coordination sessions split across the PRs they named (see coord_alloc in src/attribute.ts)
+  SELECT a.repo, a.pr_number, sum(s.cost * a.share) AS coordination_cost_usd
+  FROM yz_coord_alloc a
+  JOIN (SELECT tool, session_id, sum(api_cost_usd) AS cost FROM yz_calls WHERE rule = '5-coordination' GROUP BY 1, 2) s
+    ON s.tool = a.tool AND s.session_id = a.session_id
+  GROUP BY 1, 2
+) k ON k.repo = r.name AND k.pr_number = pr.pull_request_key;
 
 -- Weekly ledger: where in-scope spend went, and the overhead multiplier (total / direct).
 CREATE OR REPLACE VIEW yz_week_spend AS

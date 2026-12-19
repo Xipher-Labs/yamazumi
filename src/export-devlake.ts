@@ -25,7 +25,11 @@ CREATE TABLE IF NOT EXISTS yz_pr_meta (
   repo VARCHAR(191) NOT NULL, number INT NOT NULL, review_tier VARCHAR(8), executor VARCHAR(64),
   primary_issue VARCHAR(64), codex_rounds INT, PRIMARY KEY (repo, number)
 );
-DELETE FROM yz_calls; DELETE FROM yz_pr_meta;
+CREATE TABLE IF NOT EXISTS yz_coord_alloc (
+  tool VARCHAR(32) NOT NULL, session_id VARCHAR(191) NOT NULL, repo VARCHAR(191) NOT NULL, pr_number INT NOT NULL,
+  share DOUBLE NOT NULL, PRIMARY KEY (tool, session_id, pr_number), KEY (repo, pr_number)
+);
+DELETE FROM yz_calls; DELETE FROM yz_pr_meta; DELETE FROM yz_coord_alloc;
 `;
 
 const q = (v: unknown): string => {
@@ -79,6 +83,12 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
   const prs = db.prepare("SELECT number, review_tier, executor, primary_issue, codex_rounds FROM prs WHERE repo = ?").all(repo) as any[];
   for (let i = 0; i < prs.length; i += 2000) {
     await write(`INSERT INTO yz_pr_meta VALUES ${prs.slice(i, i + 2000).map((p) => `(${[repo, p.number, p.review_tier, p.executor, p.primary_issue, p.codex_rounds].map(q).join(",")})`).join(",")};\n`);
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='coord_alloc'").get()) {
+    const alloc = db.prepare("SELECT tool, session_id, pr_number, share FROM coord_alloc").all() as any[];
+    for (let i = 0; i < alloc.length; i += 2000) {
+      await write(`INSERT INTO yz_coord_alloc VALUES ${alloc.slice(i, i + 2000).map((a) => `(${[a.tool, a.session_id, repo, a.pr_number, a.share].map(q).join(",")})`).join(",")};\n`);
+    }
   }
   await write(readFileSync(new URL("../deploy/sql/yamazumi-views.sql", import.meta.url), "utf8"));
   mysql.stdin.end();

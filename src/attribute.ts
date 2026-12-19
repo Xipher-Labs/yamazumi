@@ -157,5 +157,23 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
     LEFT JOIN orca_coordinators oc ON oc.tool = c.tool AND oc.session_id = c.session_id
     LEFT JOIN session_class sc ON sc.tool = c.tool AND sc.session_id = c.session_id;
   CREATE INDEX ix_attr ON call_attr(tool, call_id);
+
+  -- Coordination allocation (activity-based): each coordination session's spend is split
+  -- across the pull requests that session itself named (pr-link x10, mentions by hits).
+  -- Rule 6 spend stays unallocated and is reported as pure overhead.
+  DROP TABLE IF EXISTS coord_alloc;
+  CREATE TABLE coord_alloc AS
+    WITH ev AS (
+      SELECT e.tool, e.session_id, e.pr_number,
+             sum(CASE WHEN e.kind = 'pr-link' THEN 10 * e.hits ELSE e.hits END) AS w
+      FROM session_pr_evidence e
+      JOIN prs p ON p.repo = e.repo AND p.number = e.pr_number
+      WHERE e.repo = '${repo}'
+        AND (e.tool, e.session_id) IN (SELECT DISTINCT c.tool, c.session_id FROM llm_calls c
+                                        JOIN call_attr a USING(tool, call_id) WHERE a.rule = '5-coordination')
+      GROUP BY 1, 2, 3
+    )
+    SELECT tool, session_id, pr_number, w * 1.0 / sum(w) OVER (PARTITION BY tool, session_id) AS share FROM ev;
+  CREATE INDEX ix_coord ON coord_alloc(tool, session_id);
   `);
 }
