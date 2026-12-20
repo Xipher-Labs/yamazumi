@@ -61,6 +61,8 @@ export async function collectGithub(db: DatabaseSync, repo: string, since: strin
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   // Lifecycle events DevLake does not model: draft/ready, auto-merge, merge queue in/out.
   const delEv = db.prepare("DELETE FROM pr_events WHERE repo = ? AND number = ?");
+  const delTr = db.prepare("DELETE FROM pr_session_trailers WHERE repo = ? AND number = ?");
+  const upTr = db.prepare("INSERT OR IGNORE INTO pr_session_trailers(repo, number, tool, session_id) VALUES (?,?,?,?)");
   const upEv = db.prepare("INSERT OR IGNORE INTO pr_events(repo,number,kind,at,detail) VALUES (?,?,?,?,?)");
   let cursor: string | null = null, total = 0;
   for (;;) {
@@ -71,11 +73,15 @@ export async function collectGithub(db: DatabaseSync, repo: string, since: strin
       if (pr.createdAt < since) { older = true; continue; }
       const body: string = pr.body ?? "";
       const tier = body.match(/Review tier:\s*\**\s*([DNS])\b/i)?.[1]?.toUpperCase() ?? null;
-      const executor = body.match(/Executor:\s*\**\s*(Codex|Claude|Nico|Juanito|External|Devin|Grok)/i)?.[1] ?? null;
+      const executor = body.match(/Executor:\s*\**\s*([A-Za-z][\w.-]{0,40})/)?.[1] ?? null;
       const issue = body.match(/Primary issue:\s*(#\d+|LIC-\d+)/i)?.[1] ?? null;
       const rounds = new Set<string>();
+      delTr.run(repo, pr.number);
       for (const c of pr.commits.nodes) {
-        for (const m of (c.commit.messageBody ?? "").matchAll(/codex-review-round-(\d+)/g)) rounds.add(m[1]);
+        const msg = c.commit.messageBody ?? "";
+        for (const m of msg.matchAll(/codex-review-round-(\d+)/g)) rounds.add(m[1]);
+        // Agent-Session: <session id> or <tool>/<session id> (docs/ATTRIBUTION.md)
+        for (const m of msg.matchAll(/^Agent-Session:\s*(?:([\w.-]+)\/)?([\w-]{6,128})\s*$/gim)) upTr.run(repo, pr.number, m[1] ?? null, m[2]);
       }
       up.run(repo, pr.number, pr.title, pr.state, pr.isDraft ? 1 : 0, pr.author?.login ?? null, pr.headRefName,
         pr.baseRefName, pr.createdAt, pr.mergedAt, pr.closedAt, pr.additions, pr.deletions, pr.changedFiles,

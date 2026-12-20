@@ -28,6 +28,8 @@ First public version, published to npm as `yamazumi`.
   week or team, with attribution coverage, CI cost per change and the most expensive changes.
 - Attribution: work on a branch after its PR closed is no longer charged to it (it was a
   24-hour grace); promotion PRs are not counted as changes. **Metric change.**
+- Commit trailer `Agent-Session: [tool/]<session id>` links a session to its PR (strongest
+  session evidence).
 - `export:changes`: the change contract `id,date,repo,direct_usd,coordination_usd,tokens,minutes,status`.
 - Web reports (`yamazumi ui` locally; `/app` on the hub with a member token).
 - Team mode: self-hosted hub with per-member tokens and a metadata-only push agent.

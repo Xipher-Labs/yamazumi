@@ -56,6 +56,20 @@ several PRs), so Claude session-attributed spend should be read as approximate.
 
 Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
 
+### Commit trailer: `Agent-Session`
+
+The most reliable link between a session and a change is the session writing it down. Add a
+trailer to the commits an agent makes:
+
+```
+Agent-Session: claude-code/2f1c9a7e-...      # or just the session id
+```
+
+Yamazumi reads trailers from each PR's commits and gives that session-to-PR link the highest
+session weight. A session with no branch evidence (for example, one working from the main
+checkout) is then charged to the right PR instead of becoming overhead. Most agents can be
+asked to add the trailer in their project instructions.
+
 ### Work after a PR closed
 
 Agents often keep working on a branch after its PR merged or closed. That work did not go into

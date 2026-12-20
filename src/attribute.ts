@@ -79,6 +79,11 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       UNION ALL
       SELECT tool, session_id, pr_number, hits FROM session_pr_evidence WHERE repo='${repo}' AND kind='mention'
       UNION ALL
+      -- a commit trailer names the session that wrote the change: the strongest session evidence
+      SELECT DISTINCT s.tool, s.session_id, t.number, 50
+      FROM pr_session_trailers t JOIN sessions s ON s.session_id = t.session_id AND (t.tool IS NULL OR t.tool = s.tool)
+      WHERE t.repo='${repo}'
+      UNION ALL
       SELECT c.tool, c.session_id, coalesce(pb.pr_rec, pb.pr_wt), 5
       FROM llm_calls c JOIN call_pr_branch pb USING(tool, call_id)
       WHERE coalesce(pb.pr_rec, pb.pr_wt) IS NOT NULL

@@ -123,6 +123,11 @@ CREATE TABLE IF NOT EXISTS billing_usage (
   net_usd REAL,                  -- after included minutes / discounts
   PRIMARY KEY (org, month, product, sku, repo)
 );
+-- Commit trailers "Agent-Session: [tool/]<session id>" on a PR's commits: exact session -> PR links
+CREATE TABLE IF NOT EXISTS pr_session_trailers (
+  repo TEXT NOT NULL, number INTEGER NOT NULL, tool TEXT, session_id TEXT NOT NULL,
+  PRIMARY KEY (repo, number, session_id)
+);
 CREATE TABLE IF NOT EXISTS ingest_files (
   path TEXT PRIMARY KEY,
   size INTEGER,
