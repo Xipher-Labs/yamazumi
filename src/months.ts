@@ -52,6 +52,21 @@ export function spansBack(days: number, n: number, until = new Date(Date.now() +
   return out;
 }
 
+/** The last `n` half months (1st to 15th, 16th to month end), the newest to date. */
+export function halfMonthsBack(n: number, until = new Date(Date.now() + 864e5).toISOString().slice(0, 10)): Period[] {
+  const out: Period[] = [];
+  const last = new Date(Date.parse(until) - 864e5);
+  let y = last.getUTCFullYear(), m = last.getUTCMonth(), second = last.getUTCDate() > 15;
+  const mon = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, 1)).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" });
+  while (out.length < n) {
+    const from = new Date(Date.UTC(y, m, second ? 16 : 1)), end = second ? new Date(Date.UTC(y, m + 1, 1)) : new Date(Date.UTC(y, m, 16));
+    const lastDay = new Date(end.getTime() - 864e5).getUTCDate();
+    out.unshift({ label: `${mon(y, m)} ${second ? 16 : 1}–${lastDay}`, from: from.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) });
+    if (second) second = false; else { second = true; m--; if (m < 0) { m = 11; y--; } }
+  }
+  return out;
+}
+
 /** Any list of periods side by side (`month` holds the period's label). */
 export function periodRows(db: DatabaseSync, repo: string, prices: string, periods: Period[], o: { fleet?: FleetPeriod[]; classes?: RunnerClass[]; until?: string } = {}): MonthRow[] {
   const until = o.until ?? new Date(Date.now() + 864e5).toISOString().slice(0, 10);

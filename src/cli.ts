@@ -30,7 +30,7 @@ import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
 import { ciCapacity, ciCapacityMarkdown } from "./ci-capacity.ts";
-import { monthRows, monthsBack, monthsMarkdown, periodRows, spansBack } from "./months.ts";
+import { halfMonthsBack, monthRows, monthsBack, monthsMarkdown, periodRows, spansBack } from "./months.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
@@ -79,6 +79,7 @@ const { values, positionals } = parseArgs({
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
     every: { type: "string", default: "60" },
     months: { type: "string", default: "3" },
+    "half-months": { type: "boolean", default: false }, // `months --half-months`: 1st–15th and 16th–end
     "by-days": { type: "string" },                       // `months --by-days 15`: periods of N days instead of calendar months (--months = how many)             // `months`: how many calendar months, the current one to date             // watch:runners interval, seconds
     "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
     format: { type: "string", default: "csv" },       // export:changes: csv | json
@@ -129,7 +130,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -376,7 +377,7 @@ if (cmd === "ci-cost") {
   console.log("\n## Self-hosted capacity\n\n" + ciCapacityMarkdown(ciCapacity(db, repo, values.from!, values.to!, ciCfg)));
 }
 if (cmd === "months") {
-  const periods = values["by-days"] ? spansBack(Number(values["by-days"]), Number(values.months)) : null;
+  const periods = values["half-months"] ? halfMonthsBack(Number(values.months)) : values["by-days"] ? spansBack(Number(values["by-days"]), Number(values.months)) : null;
   console.log(monthsMarkdown(periods ? periodRows(db, repo, values.prices!, periods, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes }) : monthRows(db, repo, values.prices!, monthsBack(Number(values.months)), { fleet: ciCfg.periods ?? [], classes: ciCfg.classes })));
 }
 if (cmd === "ci-capacity") {
