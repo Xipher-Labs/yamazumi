@@ -42,3 +42,16 @@ test("with fleet vCPUs, CPU minutes are priced at capacity and the rest is idle"
   assert.equal(Math.round((c.cpuUtilization ?? 0) * 10000) / 100, 1.25);
   assert.equal(Math.round((c.idleUsd ?? 0) * 1000) / 1000, 9.875);
 });
+
+test("queue health counts groups per merge and ends the window at the last data point", async () => {
+  const { queueHealth } = await import("../src/queue.ts");
+  const db = openDb(":memory:");
+  const run = db.prepare("INSERT INTO ci_runs (repo,run_id,attempt,workflow,event,head_sha,status,conclusion,created_at,started_at,updated_at,jobs_sampled) VALUES (?,?,1,'CI','merge_group',?,'completed',?,?,?,?,0)");
+  run.run(REPO, 1, "g1", "cancelled", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:05:00Z");
+  run.run(REPO, 2, "g2", "failure", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:10:00Z");
+  run.run(REPO, 3, "g3", "success", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:20:00Z");
+  db.prepare("INSERT INTO pr_events (repo, number, kind, at, detail) VALUES (?, 1, 'RemovedFromMergeQueueEvent', '2026-01-05T11:00:00Z', 'MERGED')").run(REPO);
+  const h = queueHealth(db, REPO, "2026-01-05T09:00:00Z", "2026-01-09T00:00:00Z");
+  assert.equal(h.groups, 3); assert.equal(h.merges, 1); assert.equal(h.groupsPerMerge, 3);
+  assert.ok(Math.abs(h.hours - 2) < 0.01); assert.equal(Math.round(h.greenP50!), 20);
+});

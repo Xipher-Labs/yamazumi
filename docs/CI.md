@@ -92,6 +92,21 @@ Compare the GitHub-hosted estimate with the billing API (`collect:billing`): the
 shows both. Tiny jobs on GitHub-hosted runners each cost a full minute, so many short
 policy or governance jobs can cost more than their runtime suggests.
 
+## Merge-queue health
+
+`yamazumi queue` (and the MCP `merge_queue_health` tool) answers one question: is the queue
+limited by job speed or by restarts? It reports:
+- merge groups built per merge, and merges per hour;
+- the share of groups with a cancelled or failed run;
+- green-group duration, P50 and P90;
+- the slowest merge_group workflows and jobs;
+- queue removals by reason.
+
+When a group fails or a PR is removed, GitHub rebuilds every group behind it. A queue that
+builds many groups per merge gains more from fewer failures than from faster jobs or more
+parallel groups. In the reference codebase, 942 groups were built for 82 merges in three days:
+68% had a cancelled run and 18% a failed one.
+
 ## Fleet cost
 
 The fleet changes over time, so its cost is a list of periods in

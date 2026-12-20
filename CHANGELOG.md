@@ -17,7 +17,10 @@ always called out, because they change the numbers.
 - `alerts`: threshold rules with an optional webhook, also evaluated daily on the hub.
 - Data room: `trend.csv` (one row per month), and automatic monthly bundles on the hub
   (`--dataroom-dir`).
-- MCP tools: `ci_cost`, `monthly_trend`, `delivery_alerts`.
+- `queue`: merge-queue health (groups built per merge, cancelled and failed share, green-group
+  P50/P90, slowest merge_group workflows and jobs, removals by reason).
+- `explain` adds the PR's CI cost and the total; collect:github is incremental.
+- MCP tools: `ci_cost`, `merge_queue_health`, `monthly_trend`, `delivery_alerts`.
 
 ## 0.2.0 — 2026-12-20
 

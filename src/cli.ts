@@ -24,6 +24,7 @@ import { serveMcp } from "./mcp.ts";
 import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
+import { queueHealth, queueMarkdown } from "./queue.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import { alertText, DEFAULT_RULES, evaluate, metricsFor, sendWebhook, type AlertConfig } from "./alerts.ts";
@@ -112,7 +113,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -319,6 +320,9 @@ if (cmd === "export:dataroom") {
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
   const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") });
   console.error(`[dataroom] ${r.files.length} files in ${r.out}: ${r.files.join(", ")}`);
+}
+if (cmd === "queue") {
+  console.log(queueMarkdown(queueHealth(db, repo, values.from!, values.to!)));
 }
 if (cmd === "ci-cost") {
   console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));

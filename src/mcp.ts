@@ -13,6 +13,7 @@ import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
 import { monthlyTrend } from "./dataroom.ts";
+import { queueHealth, queueMarkdown } from "./queue.ts";
 import { alertText, DEFAULT_RULES, evaluate, metricsFor } from "./alerts.ts";
 
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -70,6 +71,12 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => { const { from, to } = span(a); const m = ciCost(c.db, repoOf(a, c), from, to, { periods: c.fleet, classes: c.classes });
       return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
+  },
+  {
+    name: "merge_queue_health", title: "Merge-queue health",
+    description: "Merge groups built per merge, merges per hour, share of groups cancelled or failed, green-group duration P50/P90, slowest workflows and jobs in merge_group, and queue removals by reason. Use it to see whether throughput is limited by restarts or by job speed.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => { const { from, to } = span(a); const h = queueHealth(c.db, repoOf(a, c), from, to); return { text: queueMarkdown(h), data: h }; },
   },
   {
     name: "monthly_trend", title: "Monthly trend",
