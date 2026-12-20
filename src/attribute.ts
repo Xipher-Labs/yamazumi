@@ -3,8 +3,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 const BASES = "('main','master','staging','HEAD','')";
 
-export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMinPrs?: number } = {}) {
+export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMinPrs?: number; orchestratorMinPrs?: number } = {}) {
   const minPrs = opts.coordinatorMinPrs ?? 4;
+  // A session with evidence on this many PRs runs a campaign (dispatch, merges, polling). When it
+  // stands in a PR's worktree it is still orchestrating, so branch evidence does not charge it.
+  const orchestratorPrs = opts.orchestratorMinPrs ?? 30;
   db.exec(`
   CREATE INDEX IF NOT EXISTS ix_calls_cwd ON llm_calls(cwd, ts);
   CREATE INDEX IF NOT EXISTS ix_calls_session ON llm_calls(tool, session_id);
@@ -102,7 +105,8 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         count(*) OVER (PARTITION BY tool, session_id) n_prs
       FROM session_prs)
     SELECT tool, session_id, n_prs, pr_number AS top_pr, 1.0 * weight / tot AS top_share,
-      CASE WHEN n_prs < ${minPrs} OR 1.0 * weight / tot >= 0.5 THEN 'focused' ELSE 'coordinator' END AS cls
+      CASE WHEN n_prs >= ${orchestratorPrs} AND 1.0 * weight / tot < 0.5 THEN 'orchestrator'
+           WHEN n_prs < ${minPrs} OR 1.0 * weight / tot >= 0.5 THEN 'focused' ELSE 'coordinator' END AS cls
     FROM ranked WHERE rn = 1;
 
   -- Orchestrator evidence (optional; see collectors/orca.ts)
@@ -154,23 +158,25 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
   CREATE TABLE call_attr AS
     SELECT c.tool, c.call_id,
       CASE
+        WHEN cd.pr IS NULL AND sc.cls = 'orchestrator' THEN NULL
         WHEN pb.pr_rec IS NOT NULL THEN pb.pr_rec
         WHEN cd.pr IS NOT NULL THEN cd.pr
         WHEN pb.pr_wt IS NOT NULL THEN pb.pr_wt
-        WHEN oc.session_id IS NOT NULL OR sc.cls = 'coordinator' THEN NULL
+        WHEN oc.session_id IS NOT NULL OR sc.cls IN ('coordinator', 'orchestrator') THEN NULL
         WHEN ac.call_id IS NOT NULL THEN NULL
         WHEN sc.cls = 'focused' THEN sc.top_pr
       END AS pr_number,
       CASE
+        WHEN cd.pr IS NULL AND sc.cls = 'orchestrator' THEN '5-coordination'
         WHEN pb.pr_rec IS NOT NULL THEN '1-branch'
         WHEN cd.pr IS NOT NULL THEN '2-orca-dispatch'
         WHEN pb.pr_wt IS NOT NULL THEN '3-worktree'
-        WHEN oc.session_id IS NOT NULL OR sc.cls = 'coordinator' THEN '5-coordination'
+        WHEN oc.session_id IS NOT NULL OR sc.cls IN ('coordinator', 'orchestrator') THEN '5-coordination'
         WHEN ac.call_id IS NOT NULL THEN '6-unattributed'
         WHEN sc.cls = 'focused' THEN '4-session'
         ELSE '6-unattributed'
       END AS rule,
-      CASE WHEN pb.pr_rec IS NULL AND cd.pr IS NULL AND pb.pr_wt IS NULL AND oc.session_id IS NULL AND coalesce(sc.cls, '') <> 'coordinator'
+      CASE WHEN pb.pr_rec IS NULL AND cd.pr IS NULL AND pb.pr_wt IS NULL AND oc.session_id IS NULL AND coalesce(sc.cls, '') NOT IN ('coordinator', 'orchestrator')
         AND ac.call_id IS NOT NULL THEN 'after-close' END AS note
     FROM llm_calls c
     JOIN call_pr_branch pb USING(tool, call_id)

@@ -56,6 +56,16 @@ several PRs), so Claude session-attributed spend should be read as approximate.
 
 Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
 
+### Orchestrator sessions
+
+A session whose evidence spans 30 or more PRs, with no PR holding half of it, is an
+orchestrator: it dispatches, merges and polls for a whole campaign. When it stands in a PR's
+worktree it is still orchestrating, so its calls are coordination even with branch evidence
+(orchestrator dispatch records still win). In the Licitar case, four such sessions had charged
+about 38M output tokens to 97 PRs by branch; one PR showed USD 994 that was really 19 hours of
+campaign orchestration. Serial workers (one PR after another) switch branches about once per
+branch; orchestrators switch hundreds of times, so they are easy to tell apart.
+
 ### Commit trailer: `Agent-Session`
 
 The most reliable link between a session and a change is the session writing it down. Add a

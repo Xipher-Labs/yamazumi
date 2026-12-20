@@ -31,3 +31,17 @@ test("an Agent-Session commit trailer ties a session without branch evidence to 
   const r = db.prepare("SELECT pr_number, rule FROM call_attr WHERE call_id='c1'").get() as any;
   assert.deepEqual({ ...r }, { pr_number: 9, rule: "4-session" });
 });
+
+test("an orchestrator standing in a PR worktree is coordination, not that PR's cost", () => {
+  const db = openDb(":memory:");
+  const pr = db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)");
+  for (let n = 1; n <= 35; n++) pr.run(REPO, n, "PR " + n, "MERGED", "feature/" + n, "main", "2026-01-01T00:00:00Z", "2026-01-05T00:00:00Z", "2026-01-05T00:00:00Z");
+  const ev = db.prepare("INSERT INTO session_pr_evidence (tool, session_id, repo, pr_number, kind, hits) VALUES ('agent','orch',?,?,'pr-link',1)");
+  for (let n = 1; n <= 35; n++) ev.run(REPO, n);
+  db.prepare("INSERT INTO llm_calls (tool, call_id, session_id, ts, model, cwd, branch, output_tokens) VALUES ('agent','o1','orch','2026-01-02T00:00:00Z','m','/w/7','feature/7',10)").run();
+  db.prepare("INSERT INTO llm_calls (tool, call_id, session_id, ts, model, cwd, branch, output_tokens) VALUES ('agent','w1','worker','2026-01-02T00:00:00Z','m','/w/7b','feature/7',10)").run();
+  attribute(db, REPO);
+  const get = (id: string) => ({ ...(db.prepare("SELECT pr_number, rule FROM call_attr WHERE call_id=?").get(id) as any) });
+  assert.deepEqual(get("o1"), { pr_number: null, rule: "5-coordination" });
+  assert.deepEqual(get("w1"), { pr_number: 7, rule: "1-branch" });
+});

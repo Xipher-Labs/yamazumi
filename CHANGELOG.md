@@ -24,6 +24,13 @@ First public version, published to npm as `yamazumi`.
 - `report --html/--pdf`: a print-ready delivery report in the Yamazumi look, covering all
   work (open, closed, reverted, after-close, no PR), cost per change by dimension, outliers,
   merge queue and CI. `--pdf` uses a local Chrome, Chromium or Edge.
+- `explain --pr N`: why a change cost what it cost (sessions, token mix, size, review rounds,
+  queue entries, time open). `breakdown` and the report show weekly P50/P90/P99 of cost per
+  merged change instead of averages, and the report lists the most expensive merged changes
+  with what they were, their rigor and why.
+- Attribution: sessions with evidence on 30+ PRs (orchestrators) are coordination even while
+  standing in a PR's worktree; they had been charging campaign orchestration to whichever PR
+  branch they were on. **Metric change.**
 - `breakdown`: cost per change by tier, executor, area, label family, priority, author, size,
   week or team, with attribution coverage, CI cost per change and the most expensive changes.
 - Attribution: work on a branch after its PR closed is no longer charged to it (it was a

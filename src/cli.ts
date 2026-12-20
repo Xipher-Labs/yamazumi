@@ -19,6 +19,7 @@ import { changesCsv, exportChanges } from "./export-changes.ts";
 import { serveLocalUi } from "./ui.ts";
 import { htmlReport, printPdf } from "./report-html.ts";
 import { resolve } from "node:path";
+import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -61,7 +62,8 @@ const { values, positionals } = parseArgs({
     format: { type: "string", default: "csv" },       // export:changes: csv | json
     html: { type: "string" },                           // report: write the print-ready HTML report here
     pdf: { type: "string" },                            // report: also print it to PDF (needs Chrome/Chromium/Edge)
-    title: { type: "string" },                          // report: cover title
+    title: { type: "string" },
+    pr: { type: "string" },                             // explain: pull request number                          // report: cover title
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
     teams: { type: "string", default: join(homedir(), ".config/yamazumi/teams.json") }, // breakdown: team mapping       // export:changes: csv | json
     "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
@@ -84,7 +86,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
@@ -219,9 +221,16 @@ if (cmd === "breakdown") {
   const out = [`# Cost per change, ${values.from} to ${values.to}`, "",
     "Agent USD is API-equivalent (direct + allocated coordination). Confident attribution is the share from branch, dispatch or worktree evidence; the rest comes from session matches or allocated coordination.", ""];
   for (const by of values.by!.split(",")) out.push(`## By ${by}`, "", breakdownTable(changes, by, teams), "");
-  out.push("## Most expensive changes", "", topChanges(changes), "");
+  const money = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  out.push("## Cost per merged change by week (percentiles)", "", "| Week | Merged | P50 | P90 | P99 | Max |", "|---|---|---|---|---|---|",
+    ...weeklyPercentiles(changes).map((w) => `| ${w.week} | ${w.n} | ${money(w.p50)} | ${money(w.p90)} | ${money(w.p99)} | ${money(w.max)} |`), "");
+  out.push("## Most expensive changes", "", topChanges(changes), "", "Run `yamazumi explain --pr <number>` for why a change cost what it cost.", "");
   const md = out.join("\n");
   if (values.out) writeFileSync(values.out, md); else console.log(md);
+}
+if (cmd === "explain") {
+  if (!values.pr) throw new Error("usage: yamazumi explain --repo owner/name --pr <number>");
+  console.log(explainMarkdown(explainChange(db, repo, Number(values.pr), values.prices!)));
 }
 if (cmd === "ui") {
   serveLocalUi(() => exportChanges(db, repo, values.prices!, { windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));
