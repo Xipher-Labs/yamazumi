@@ -1,0 +1,49 @@
+# CI time and cost
+
+Agents don't only spend tokens. Every push they make starts CI, and a merge queue that
+fails or is emptied by hand runs it again. Yamazumi measures that side next to token cost.
+
+## What gets collected
+
+| Source | Command | What it gives |
+|---|---|---|
+| GitHub Actions runs | `collect:ci` | Every workflow run: event, PR, conclusion, attempt, timestamps |
+| GitHub Actions jobs | `collect:ci` | Runner, labels and queued/started/completed times, for 1 run in N (`--ci-job-sample`, default 10) |
+| GitHub billing API | `collect:billing` | Billed Actions minutes and storage, Copilot AI credits, seats. Needs a token that can read the organization's billing |
+
+Jobs are sampled because GitHub returns them one run per request. A repository with
+2,000 runs a day would otherwise spend a whole hourly quota on job lists. The run ID
+picks the sample, so it is deterministic and the same runs are sampled on every machine.
+
+The collector stops before the token's remaining quota drops under `--reserve`
+(default 1,500 requests), so a token shared with people and agents keeps room for them.
+Run it again later and it continues where it stopped.
+
+Apache DevLake can collect the same runs and jobs, but its job collector asks for the
+jobs of every run in the history. On a busy repository with a shared token, that takes
+days. Yamazumi keeps DevLake for pull requests, reviews and commits, and exports its own
+CI tables to DevLake (`yz_ci_runs`, `yz_ci_jobs`, `yz_billing`, view `yz_ci_week`).
+
+## Metrics
+
+| Metric | Definition |
+|---|---|
+| Failed, cancelled, re-run share | Runs by conclusion; re-run means `attempt > 1` |
+| Merge-queue runs (failed) | Runs with `event = merge_group` |
+| Runner hours | Sum of job `completed - started` over sampled runs, multiplied by runs ÷ sampled runs |
+| Runner hours per merged PR | Runner hours of the week ÷ PRs merged that week |
+| Runner time failed/cancelled | Share of runner hours spent in jobs that failed or were cancelled |
+| Wait for a runner | Job `started - created`, P50/P90/P99, and share over 5 minutes |
+| Fleet cost per merged PR | `--ci-fleet-usd-month` × 12 ÷ 52 ÷ merged PRs. Self-hosted runners cost the same whether they are busy or idle, so this is a fixed cost spread over output |
+
+GitHub-hosted minutes are billed by GitHub and come from the billing API as billed. A
+runner counts as self-hosted when its job carries the `self-hosted` label.
+
+## Usage
+
+```bash
+GITHUB_TOKEN=$(gh auth token) node src/cli.ts collect:ci --repo owner/name --ci-since 2026-11-20
+node src/cli.ts collect:billing --repo owner/name
+node src/cli.ts report --repo owner/name --from 2026-11-20 --to 2026-12-21 --ci-fleet-usd-month 400
+node src/cli.ts export:devlake --repo owner/name
+```

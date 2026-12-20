@@ -72,3 +72,28 @@ WITH a AS (SELECT repo, number, at, ROW_NUMBER() OVER (PARTITION BY repo, number
 SELECT a.repo, a.number, a.k AS entry, a.at AS added_at, r.at AS removed_at, r.detail AS outcome,
        TIMESTAMPDIFF(SECOND, a.at, r.at) / 60.0 AS minutes
 FROM a LEFT JOIN r ON r.repo = a.repo AND r.number = a.number AND r.k = a.k;
+
+-- CI per week. Runner hours come from sampled jobs and are scaled by runs / sampled runs.
+CREATE OR REPLACE VIEW yz_ci_week AS
+WITH r AS (
+  SELECT DATE_SUB(DATE(created_at), INTERVAL WEEKDAY(created_at) DAY) AS week, yz_ci_runs.* FROM yz_ci_runs
+), s AS (
+  SELECT week, count(*) / nullif(sum(jobs_sampled), 0) AS scale FROM r WHERE status = 'completed' GROUP BY week
+), j AS (
+  SELECT r.week, j.hosted, j.conclusion,
+         TIMESTAMPDIFF(SECOND, j.started_at, j.completed_at) / 3600.0 AS runner_h,
+         TIMESTAMPDIFF(SECOND, j.created_at, j.started_at) / 60.0 AS queue_min
+  FROM yz_ci_jobs j JOIN r ON r.repo = j.repo AND r.run_id = j.run_id WHERE j.started_at IS NOT NULL
+)
+SELECT r.week, count(*) AS runs,
+       avg(r.conclusion = 'failure') AS failed_share,
+       avg(r.conclusion = 'cancelled') AS cancelled_share,
+       avg(r.attempt > 1) AS rerun_share,
+       sum(r.event = 'merge_group') AS merge_queue_runs,
+       sum(r.event = 'merge_group' AND r.conclusion = 'failure') AS merge_queue_failed_runs,
+       (SELECT sum(runner_h) FROM j WHERE j.week = r.week AND j.hosted = 0) * max(s.scale) AS self_hosted_runner_h,
+       (SELECT sum(runner_h) FROM j WHERE j.week = r.week AND j.hosted = 1) * max(s.scale) AS github_hosted_runner_h,
+       (SELECT sum(runner_h) FROM j WHERE j.week = r.week AND j.conclusion IN ('failure', 'cancelled'))
+         / nullif((SELECT sum(runner_h) FROM j WHERE j.week = r.week), 0) AS failed_runner_time_share,
+       (SELECT avg(queue_min > 5) FROM j WHERE j.week = r.week AND j.hosted = 0) AS self_hosted_queue_over_5min_share
+FROM r JOIN s ON s.week = r.week GROUP BY r.week;

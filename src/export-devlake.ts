@@ -33,6 +33,24 @@ CREATE TABLE IF NOT EXISTS yz_pr_events (
   repo VARCHAR(191) NOT NULL, number INT NOT NULL, kind VARCHAR(64) NOT NULL, at DATETIME NOT NULL, detail VARCHAR(64),
   PRIMARY KEY (repo, number, kind, at)
 );
+CREATE TABLE IF NOT EXISTS yz_ci_runs (
+  repo VARCHAR(191) NOT NULL, run_id BIGINT NOT NULL, attempt INT NOT NULL, workflow VARCHAR(255), event VARCHAR(64),
+  head_branch TEXT, head_sha VARCHAR(64), pr_number INT, status VARCHAR(32), conclusion VARCHAR(32),
+  created_at DATETIME, started_at DATETIME, updated_at DATETIME, jobs_sampled TINYINT NOT NULL,
+  PRIMARY KEY (repo, run_id), KEY (created_at), KEY (pr_number)
+);
+CREATE TABLE IF NOT EXISTS yz_ci_jobs (
+  repo VARCHAR(191) NOT NULL, job_id BIGINT NOT NULL, run_id BIGINT NOT NULL, attempt INT, name VARCHAR(255),
+  conclusion VARCHAR(32), created_at DATETIME, started_at DATETIME, completed_at DATETIME,
+  runner_name VARCHAR(191), runner_group VARCHAR(191), hosted TINYINT, labels TEXT,
+  PRIMARY KEY (repo, job_id), KEY (run_id)
+);
+CREATE TABLE IF NOT EXISTS yz_billing (
+  org VARCHAR(191) NOT NULL, month CHAR(7) NOT NULL, product VARCHAR(64) NOT NULL, sku VARCHAR(128) NOT NULL,
+  repo VARCHAR(191) NOT NULL, quantity DOUBLE, unit VARCHAR(64), gross_usd DOUBLE, net_usd DOUBLE,
+  PRIMARY KEY (org, month, product, sku, repo)
+);
+DELETE FROM yz_ci_runs; DELETE FROM yz_ci_jobs; DELETE FROM yz_billing;
 ALTER TABLE yz_calls MODIFY source VARCHAR(16) NOT NULL, MODIFY branch TEXT;
 DELETE FROM yz_calls; DELETE FROM yz_pr_meta; DELETE FROM yz_coord_alloc; DELETE FROM yz_pr_events;
 `;
@@ -106,9 +124,22 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
       await write(`INSERT INTO yz_coord_alloc VALUES ${alloc.slice(i, i + 2000).map((a) => `(${[a.tool, a.session_id, repo, a.pr_number, a.share].map(q).join(",")})`).join(",")};\n`);
     }
   }
+  // CI and billing tables copy over column by column; timestamps lose their ISO 'T'/'Z'.
+  const iso = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
+  const copy = async (from: string, to: string, where = "repo = ?", ...args: any[]) => {
+    const rs = db.prepare(`SELECT * FROM ${from} WHERE ${where}`).all(...args) as any[];
+    for (let i = 0; i < rs.length; i += 2000) {
+      await write(`INSERT INTO ${to} VALUES ${rs.slice(i, i + 2000).map((r) => `(${Object.values(r).map((v) =>
+        q(typeof v === "string" && iso.test(v) ? v.slice(0, 19).replace("T", " ") : v)).join(",")})`).join(",")};\n`);
+    }
+    return rs.length;
+  };
+  const ciRuns = await copy("ci_runs", "yz_ci_runs", "repo = ?", repo);
+  await copy("ci_jobs", "yz_ci_jobs", "repo = ?", repo);
+  await copy("billing_usage", "yz_billing", "org = ?", repo.split("/")[0]);
   await write(readFileSync(new URL("../deploy/sql/yamazumi-views.sql", import.meta.url), "utf8"));
   if (!closed) mysql.stdin.end();
   const code = await exited;
   if (code !== 0) throw new Error(`mysql exited ${code}: ${stderr.trim()}`);
-  console.error(`[devlake] exported ${total} calls and ${prs.length} PR rows`);
+  console.error(`[devlake] exported ${total} calls, ${prs.length} PR rows and ${ciRuns} CI runs`);
 }

@@ -10,6 +10,7 @@ import { collectGithub } from "./collectors/github.ts";
 import { collectOrca } from "./collectors/orca.ts";
 import { collectOtel } from "./collectors/otel.ts";
 import { collectAgentsview } from "./collectors/agentsview.ts";
+import { collectBilling, collectCi } from "./collectors/ci.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
@@ -46,6 +47,10 @@ const { values, positionals } = parseArgs({
     port: { type: "string", default: "8787" },
     members: { type: "string", default: join(homedir(), ".local/share/yamazumi/hub-members.json") },
     "agent-config": { type: "string", default: join(homedir(), ".config/yamazumi/agent.json") },
+    "ci-since": { type: "string" },                  // default: 30 days ago
+    "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
+    "ci-fleet-usd-month": { type: "string" },          // monthly cost of the self-hosted runner fleet
+    reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
@@ -55,7 +60,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github} | attribute | report | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
@@ -152,13 +157,20 @@ if (collectAll || cmd === "collect:orca") {
 if (cmd === "collect" || cmd === "collect:github") {
   await collectGithub(db, repo, values.since!);
 }
+if (cmd === "collect" || cmd === "collect:ci") {
+  const since = values["ci-since"] ?? new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
+  await collectCi(db, repo, { since, jobSample: Number(values["ci-job-sample"]), reserve: Number(values.reserve) });
+}
+if (cmd === "collect" || cmd === "collect:billing") {
+  await collectBilling(db, repo);
+}
 if (cmd === "attribute" || cmd === "report") {
   if (values["github-db"]) {
     db.exec(`ATTACH '${values["github-db"]}' AS gh; INSERT OR REPLACE INTO prs SELECT * FROM gh.prs; DETACH gh;`);
   }
   if (cmd === "attribute") attribute(db, repo);
   else {
-    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"]);
+    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], values["ci-fleet-usd-month"] ? Number(values["ci-fleet-usd-month"]) : undefined);
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }

@@ -75,6 +75,54 @@ CREATE TABLE IF NOT EXISTS pr_events (
   detail TEXT,                   -- RemovedFromMergeQueueEvent.reason
   PRIMARY KEY (repo, number, kind, at)
 );
+-- CI: GitHub Actions workflow runs (every run) and jobs (a deterministic sample of runs)
+CREATE TABLE IF NOT EXISTS ci_runs (
+  repo TEXT NOT NULL,
+  run_id INTEGER NOT NULL,
+  attempt INTEGER NOT NULL,      -- latest attempt; > 1 means the run was re-run
+  workflow TEXT,
+  event TEXT,                    -- pull_request | merge_group | push | schedule | ...
+  head_branch TEXT,
+  head_sha TEXT,
+  pr_number INTEGER,             -- from pull_requests[] or the merge-queue branch name
+  status TEXT,
+  conclusion TEXT,
+  created_at TEXT,
+  started_at TEXT,               -- run_started_at of the latest attempt
+  updated_at TEXT,
+  jobs_sampled INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (repo, run_id)
+);
+CREATE TABLE IF NOT EXISTS ci_jobs (
+  repo TEXT NOT NULL,
+  job_id INTEGER NOT NULL,
+  run_id INTEGER NOT NULL,
+  attempt INTEGER,
+  name TEXT,
+  conclusion TEXT,
+  created_at TEXT,               -- queued
+  started_at TEXT,
+  completed_at TEXT,
+  runner_name TEXT,
+  runner_group TEXT,
+  hosted INTEGER,                -- 1 GitHub-hosted, 0 self-hosted, NULL unknown (never picked up)
+  labels TEXT,
+  PRIMARY KEY (repo, job_id)
+);
+CREATE TABLE IF NOT EXISTS ci_days (repo TEXT NOT NULL, day TEXT NOT NULL, runs INTEGER, PRIMARY KEY (repo, day));
+-- Billed usage from the GitHub billing API (Actions minutes and storage, Copilot, ...)
+CREATE TABLE IF NOT EXISTS billing_usage (
+  org TEXT NOT NULL,
+  month TEXT NOT NULL,           -- YYYY-MM
+  product TEXT NOT NULL,
+  sku TEXT NOT NULL,
+  repo TEXT NOT NULL DEFAULT '',
+  quantity REAL,
+  unit TEXT,
+  gross_usd REAL,
+  net_usd REAL,                  -- after included minutes / discounts
+  PRIMARY KEY (org, month, product, sku, repo)
+);
 CREATE TABLE IF NOT EXISTS ingest_files (
   path TEXT PRIMARY KEY,
   size INTEGER,

@@ -25,7 +25,7 @@ function quantile(xs: number[], q: number): number {
   return s[lo] + (s[hi] - s[lo]) * (i - lo);
 }
 
-export function report(db: DatabaseSync, repo: string, from: string, to: string, pricesPath: string, scope?: string, cohortFrom?: string): string {
+export function report(db: DatabaseSync, repo: string, from: string, to: string, pricesPath: string, scope?: string, cohortFrom?: string, ciFleetUsdMonth?: number): string {
   // Scope calls to the repository's working directories (cwd LIKE %<scope>%).
   const like = `%${scope ?? repo.split("/")[1]}%`;
   db.exec("DROP VIEW IF EXISTS scoped_calls");
@@ -116,5 +116,72 @@ export function report(db: DatabaseSync, repo: string, from: string, to: string,
   out.push("## 5. Overhead multiplier", "", `Total output / direct output = **${fmt(total / direct, 2)}x** (1.00 = every token charged to a change).`, "");
   out.push(table(["Bucket", "Output tokens", "%"], ov.map((r) => [r.k, M(r.o), pct(r.o, total)])));
   out.push("");
+  out.push(...ciSection(db, repo, from, to, ciFleetUsdMonth));
   return out.join("\n");
+}
+
+const minutes = (a: string, b: string) => `(julianday(${b}) - julianday(${a})) * 1440`;
+
+/** CI time and cost: GitHub Actions runs (all), jobs (sampled) and billed usage. */
+function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fleetUsdMonth?: number): string[] {
+  const all = <T>(sql: string, ...p: any[]) => db.prepare(sql).all(...p) as T[];
+  const runs = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND created_at BETWEEN ? AND ?").get(repo, from, to) as any).n;
+  if (!runs) return [];
+  const sample = (db.prepare(`SELECT CAST(count(*) AS REAL) / NULLIF(sum(jobs_sampled), 0) k FROM ci_runs
+    WHERE repo=? AND status='completed' AND created_at BETWEEN ? AND ?`).get(repo, from, to) as any).k ?? NaN;
+  const out = ["## 6. CI time and cost", "",
+    `${fmt(runs)} workflow runs. Jobs were read for 1 run in ${fmt(sample, 1)}; runner hours are scaled up from that sample.`, ""];
+
+  const wk = all<any>(`WITH r AS (
+      SELECT date(created_at, 'weekday 0', '-6 days') wk, * FROM ci_runs WHERE repo=? AND created_at BETWEEN ? AND ?),
+    j AS (
+      SELECT date(r.created_at, 'weekday 0', '-6 days') wk, j.*,
+        ${minutes("j.started_at", "j.completed_at")} run_min, ${minutes("j.created_at", "j.started_at")} queue_min
+      FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE j.repo=? AND r.created_at BETWEEN ? AND ? AND j.started_at IS NOT NULL),
+    merged AS (SELECT date(merged_at, 'weekday 0', '-6 days') wk, count(*) n FROM prs WHERE repo=? AND merged_at IS NOT NULL GROUP BY 1)
+    SELECT r.wk, count(*) runs,
+      avg(conclusion='failure') fail, avg(conclusion='cancelled') cancel, avg(attempt>1) rerun,
+      sum(event='merge_group') mq, sum(event='merge_group' AND conclusion='failure') mq_fail,
+      (SELECT n FROM merged m WHERE m.wk=r.wk) merged,
+      (SELECT sum(run_min) FROM j WHERE j.wk=r.wk AND hosted=0) / 60.0 self_h,
+      (SELECT sum(run_min) FROM j WHERE j.wk=r.wk AND hosted=1) / 60.0 hosted_h,
+      (SELECT sum(run_min) FROM j WHERE j.wk=r.wk AND conclusion IN ('failure','cancelled')) / NULLIF((SELECT sum(run_min) FROM j WHERE j.wk=r.wk), 0) waste
+    FROM r GROUP BY 1 ORDER BY 1`, repo, from, to, repo, from, to, repo);
+  // Self-hosted runners are a fixed monthly cost; charge each week its share and divide by merged PRs.
+  const fleetWeek = fleetUsdMonth ? (fleetUsdMonth * 12) / 52 : undefined;
+  out.push(table(["Week", "Runs", "Failed", "Cancelled", "Re-run", "Merge-queue runs (failed)", "Runner h self-hosted", "Runner h GitHub", "Runner h per merged PR", "Runner time failed/cancelled", "Self-hosted fleet USD per merged PR"],
+    wk.map((w) => [w.wk, fmt(w.runs), pct(w.fail, 1), pct(w.cancel, 1), pct(w.rerun, 1), `${fmt(w.mq)} (${fmt(w.mq_fail)})`,
+      fmt(w.self_h * sample), fmt(w.hosted_h * sample), fmt(((w.self_h + w.hosted_h) * sample) / w.merged, 1), w.waste == null ? "–" : pct(w.waste, 1),
+      fleetWeek && w.merged ? fmt(fleetWeek / w.merged, 2) : "–"])));
+  out.push("");
+
+  // Queue time: how long a job waited for a runner. Jobs never picked up (no started_at) are excluded.
+  const q = all<any>(`SELECT CASE hosted WHEN 1 THEN 'GitHub-hosted' ELSE 'self-hosted' END k,
+      ${minutes("j.created_at", "j.started_at")} m FROM ci_jobs j JOIN ci_runs r USING(repo, run_id)
+    WHERE j.repo=? AND r.created_at BETWEEN ? AND ? AND j.started_at IS NOT NULL AND j.hosted IS NOT NULL`, repo, from, to);
+  const qRows = ["self-hosted", "GitHub-hosted"].map((k) => {
+    const xs = q.filter((r) => r.k === k).map((r) => r.m);
+    return [k, fmt(xs.length), fmt(quantile(xs, 0.5), 1), fmt(quantile(xs, 0.9), 1), fmt(quantile(xs, 0.99), 1), pct(xs.filter((x) => x > 5).length, xs.length)];
+  }).filter((r) => r[1] !== "0");
+  out.push("Wait for a runner, in minutes (sampled jobs):", "");
+  out.push(table(["Runner", "Jobs", "P50", "P90", "P99", "Waited > 5 min"], qRows));
+  out.push("");
+
+  const top = all<any>(`SELECT r.workflow, count(DISTINCT r.run_id) runs, sum(${minutes("j.started_at", "j.completed_at")}) / 60.0 h,
+      avg(r.conclusion='failure') fail
+    FROM ci_runs r JOIN ci_jobs j USING(repo, run_id) WHERE r.repo=? AND r.created_at BETWEEN ? AND ? AND j.started_at IS NOT NULL
+    GROUP BY 1 ORDER BY h DESC LIMIT 8`, repo, from, to);
+  out.push("Workflows with the most runner time (sampled, scaled):", "");
+  out.push(table(["Workflow", "Runner h", "Failed runs"], top.map((t) => [t.workflow, fmt(t.h * sample), pct(t.fail, 1)])));
+  out.push("");
+
+  const bill = all<any>(`SELECT month, CASE WHEN repo = '' THEN 'organization' ELSE 'repository' END scope, sku, unit, sum(quantity) qty, sum(gross_usd) gross, sum(net_usd) net FROM billing_usage
+    WHERE (repo = ? OR repo = '') AND month BETWEEN substr(?,1,7) AND substr(?,1,7) AND gross_usd > 0.01
+    GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 3`, repo.split("/")[1], from, to);
+  if (bill.length) {
+    out.push("Billed by GitHub (self-hosted runners are not billed by GitHub; organization rows are seats shared by every repository):", "");
+    out.push(table(["Month", "Scope", "SKU", "Quantity", "List price USD", "Billed USD"], bill.map((b) => [b.month, b.scope, b.sku, `${fmt(b.qty)} ${b.unit}`, fmt(b.gross, 2), fmt(b.net, 2)])));
+    out.push("");
+  }
+  return out;
 }
