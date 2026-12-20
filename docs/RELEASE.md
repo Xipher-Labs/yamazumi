@@ -87,3 +87,17 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
 | Rights | The mark, the engraving and the prototype are the owner's, made with AI tools. NOTICE reserves the mark; code stays MIT. Purely AI-generated images may get weak copyright protection in some jurisdictions, so the mark is protected as a trademark, not by copyright on the art |
 | Deployment | Self-hosted for v0. Workspaces stay in the data model so a hosted option remains possible later |
 | Public repository | `Xipher-Labs/yamazumi`, public and open source since 2026-12-20 (transferred from `f0x1777`) |
+
+## Next (as of 2026-12-20)
+
+1. Publish 0.2.0 to npm (owner: `npm publish --otp=…`; the account requires 2FA).
+2. Pick and connect a domain for the landing (yamazumi.dev is available).
+3. Attribution coverage. About half of merged changes have no direct spend; most of it comes
+   from coordination. Next steps:
+   - adopt the `Agent-Session` commit trailer in the reference codebase;
+   - use per-message branch and cwd once agentsview PR #4165 lands.
+4. Web reports: dimension filters (tier, area, team) and the change's "why" in the side panel.
+5. Hub: scheduled weekly and monthly data-room exports (`export:dataroom`) and a trend.csv
+   across months.
+6. Host CPU for the CI fleet (Prometheus/node_exporter) in the CI section and in `compare`.
+7. Before/after: measure the merge-queue policy and CI fixes with at least a week per side.
