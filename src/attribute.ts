@@ -34,11 +34,13 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       wb AS wt_branch
     FROM cand WHERE rn = 1;
 
-  -- branch -> PR (same repo, call within [created-7d, closed+24h]); earliest qualifying PR
+  -- branch -> PR (same repo, call within [created-7d, closed+1h]); earliest qualifying PR.
+  -- The hour after closing covers housekeeping (status sync, handoff). Later work on the same
+  -- branch did not go into that change: it is flagged after-close below, never charged to it.
   DROP TABLE IF EXISTS pr_window;
   CREATE TABLE pr_window AS
     SELECT number, head_ref, julianday(created_at) - 7 AS j0,
-      coalesce(julianday(closed_at) + 1, 1e9) AS j1, created_at
+      coalesce(julianday(closed_at) + 1.0 / 24, 1e9) AS j1, julianday(closed_at) AS jc, created_at
     FROM prs WHERE repo = '${repo}';
   CREATE INDEX ix_prw ON pr_window(head_ref);
 
@@ -59,6 +61,15 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
     LEFT JOIN r ON r.tool = b.tool AND r.call_id = b.call_id AND r.rn = 1
     LEFT JOIN wt ON wt.tool = b.tool AND wt.call_id = b.call_id AND wt.rn = 1;
   CREATE INDEX ix_cpb ON call_pr_branch(tool, call_id);
+
+  -- calls on the branch of a PR that had already closed, with no newer PR on that branch
+  DROP TABLE IF EXISTS call_after_close;
+  CREATE TABLE call_after_close AS
+    SELECT DISTINCT b.tool, b.call_id
+    FROM call_branch b JOIN call_pr_branch pb USING(tool, call_id)
+    JOIN pr_window w ON w.head_ref IN (b.rec_branch, b.wt_branch) AND w.jc IS NOT NULL AND julianday(b.ts) > w.j1
+    WHERE pb.pr_rec IS NULL AND pb.pr_wt IS NULL;
+  CREATE INDEX ix_cac ON call_after_close(tool, call_id);
 
   -- session evidence: distinct PRs per session (links + mentions + branches it worked on)
   DROP TABLE IF EXISTS session_prs;
@@ -141,18 +152,24 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         WHEN pb.pr_rec IS NOT NULL THEN pb.pr_rec
         WHEN cd.pr IS NOT NULL THEN cd.pr
         WHEN pb.pr_wt IS NOT NULL THEN pb.pr_wt
-        WHEN oc.session_id IS NULL AND sc.cls = 'focused' THEN sc.top_pr
+        WHEN oc.session_id IS NOT NULL OR sc.cls = 'coordinator' THEN NULL
+        WHEN ac.call_id IS NOT NULL THEN NULL
+        WHEN sc.cls = 'focused' THEN sc.top_pr
       END AS pr_number,
       CASE
         WHEN pb.pr_rec IS NOT NULL THEN '1-branch'
         WHEN cd.pr IS NOT NULL THEN '2-orca-dispatch'
         WHEN pb.pr_wt IS NOT NULL THEN '3-worktree'
-        WHEN oc.session_id IS NULL AND sc.cls = 'focused' THEN '4-session'
         WHEN oc.session_id IS NOT NULL OR sc.cls = 'coordinator' THEN '5-coordination'
+        WHEN ac.call_id IS NOT NULL THEN '6-unattributed'
+        WHEN sc.cls = 'focused' THEN '4-session'
         ELSE '6-unattributed'
-      END AS rule
+      END AS rule,
+      CASE WHEN pb.pr_rec IS NULL AND cd.pr IS NULL AND pb.pr_wt IS NULL AND oc.session_id IS NULL AND coalesce(sc.cls, '') <> 'coordinator'
+        AND ac.call_id IS NOT NULL THEN 'after-close' END AS note
     FROM llm_calls c
     JOIN call_pr_branch pb USING(tool, call_id)
+    LEFT JOIN call_after_close ac ON ac.tool = c.tool AND ac.call_id = c.call_id
     LEFT JOIN call_dispatch cd ON cd.tool = c.tool AND cd.call_id = c.call_id
     LEFT JOIN orca_coordinators oc ON oc.tool = c.tool AND oc.session_id = c.session_id
     LEFT JOIN session_class sc ON sc.tool = c.tool AND sc.session_id = c.session_id;

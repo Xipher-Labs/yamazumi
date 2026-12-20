@@ -21,6 +21,10 @@ First public version, published to npm as `yamazumi`.
   - CI runner hours, runner wait, failed and cancelled share, fleet cost per merged PR;
   - DORA-style delivery from promotion PRs.
 - `compare`: before/after metrics around a change.
+- `breakdown`: cost per change by tier, executor, area, label family, priority, author, size,
+  week or team, with attribution coverage, CI cost per change and the most expensive changes.
+- Attribution: work on a branch after its PR closed is no longer charged to it (it was a
+  24-hour grace); promotion PRs are not counted as changes. **Metric change.**
 - `export:changes`: the change contract `id,date,repo,direct_usd,coordination_usd,tokens,minutes,status`.
 - Web reports (`yamazumi ui` locally; `/app` on the hub with a member token).
 - Team mode: self-hosted hub with per-member tokens and a metadata-only push agent.

@@ -57,3 +57,14 @@ test("CSV uses the web contract header", () => {
 test("a database without attribution gives a clear error, not a crash", () => {
   assert.throws(() => exportChanges(openDb(":memory:"), REPO, PRICES), /No attribution yet/);
 });
+
+test("promotion PRs are not counted as changes", () => {
+  const db = fixture();
+  db.prepare("UPDATE prs SET base_ref='staging' WHERE number IN (1,2,3,4,5)").run();
+  db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(REPO, 7, "Promote staging", "MERGED", "staging", "main", "2026-01-05T00:00:00Z", "2026-01-05T01:00:00Z", "2026-01-05T01:00:00Z");
+  db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(REPO, 8, "Pinned release", "MERGED", "release/2026-01-06", "main", "2026-01-06T00:00:00Z", "2026-01-06T01:00:00Z", "2026-01-06T01:00:00Z");
+  const ids = exportChanges(db, REPO, PRICES, { asOf: "2026-03-01T00:00:00Z" }).map((r) => r.id);
+  assert.ok(!ids.includes("pr-7") && !ids.includes("pr-8"));
+});

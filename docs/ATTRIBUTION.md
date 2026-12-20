@@ -26,7 +26,8 @@ rule attributed each token, so coverage and confidence are visible, not hidden.
 ## Attribution ladder (first rule that matches wins, per call)
 
 1. **Branch** (strong): the call's recorded `gitBranch` equals a PR's `headRefName` in the
-   same repository and the call happened before that PR closed (+24 h grace).
+   same repository and the call happened before that PR closed (+1 h for housekeeping such
+   as status sync and handoff).
 2. **Orchestrator dispatch** (strong): the orchestrator recorded that this session was the
    worker for a task, and the call falls inside that dispatch's time window. The task text
    names the PR (or an issue that a PR declares as its primary issue). Adapter: Orca
@@ -54,6 +55,21 @@ Session attribution is reliable for Codex and weak for Claude Code (long Claude 
 several PRs), so Claude session-attributed spend should be read as approximate.
 
 Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
+
+### Work after a PR closed
+
+Agents often keep working on a branch after its PR merged or closed. That work did not go into
+the change, so it is never charged to it. Calls on the branch of an already-closed PR, with no
+newer PR on that branch, become unattributed with the note `after-close` (unless the session is
+a coordinator, in which case they are coordination). In the Licitar case, a 24-hour grace had
+been charging 16.7% of branch- and worktree-attributed output tokens to PRs that were already
+closed.
+
+### Promotions are not changes
+
+A PR whose head is a branch other PRs target (for example `staging` into `main`), or a
+`release/*` branch, moves changes that were already counted. `export:changes` and `breakdown`
+leave such PRs out.
 
 ## Direct vs fully-loaded cost
 

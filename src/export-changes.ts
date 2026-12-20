@@ -8,6 +8,7 @@
 // - minutes: from PR creation to resolution.
 // - status: discarded (closed unmerged, or reverted by a merged "Revert" PR that names it),
 //   pending (merged less than `windowDays` ago), kept (merged, window elapsed, not reverted).
+// Promotion PRs (head is a branch other PRs target, or release/*) are not changes and are left out.
 // Calls whose model has no price are left out of the dollar columns, never counted as zero;
 // the count is reported on stderr.
 import type { DatabaseSync } from "node:sqlite";
@@ -30,8 +31,11 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
   const asOf = opts.asOf ?? new Date().toISOString();
   const from = opts.from ?? "0000";
   const to = opts.to ? (opts.to.length === 10 ? opts.to + "T23:59:59Z" : opts.to) : "9999";
+  // Promotions (a long-lived branch such as staging, or release/*, merged into another branch)
+  // move changes that were already counted; they are not changes themselves.
   const prs = db.prepare(`SELECT number, title, created_at, merged_at, closed_at FROM prs
-    WHERE repo=? AND coalesce(merged_at, closed_at) IS NOT NULL AND coalesce(merged_at, closed_at) BETWEEN ? AND ?`).all(repo, from, to) as any[];
+    WHERE repo=? AND coalesce(merged_at, closed_at) IS NOT NULL AND coalesce(merged_at, closed_at) BETWEEN ? AND ?
+      AND NOT (coalesce(head_ref, '') LIKE 'release/%' OR coalesce(head_ref, '') IN (SELECT DISTINCT base_ref FROM prs WHERE repo=? AND base_ref IS NOT NULL))`).all(repo, from, to, repo) as any[];
 
   const reverted = new Set<number>();
   for (const p of db.prepare("SELECT title FROM prs WHERE repo=? AND merged_at IS NOT NULL").all(repo) as { title: string }[])

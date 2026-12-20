@@ -90,3 +90,22 @@ A staging PR counts as contained in a promotion when it merged before the promot
 merged (head `staging`) or before the promotion was opened (pinned `release/*`). A hotfix
 is not assumed to be a failure fix. The hotfix share is shown as-is, not as a change
 failure rate.
+
+## Cost per change by dimension
+
+`yamazumi breakdown --by tier,executor,area,size` prints cost per change for any dimension
+a pull request carries:
+- `area` (labels starting with `area:`) or `label:<prefix>` for any label family;
+- `priority`, `tier`, `executor`, `author`, `size`, `status`, `week`;
+- `team`, from `~/.config/yamazumi/teams.json`, for example
+  `{"teams": {"data": {"labels": ["area:ingestion"]}, "web": {"authors": ["alice"]}}}`.
+
+Each row shows:
+- changes, merged and discarded;
+- agent USD, and the median and P90 per change;
+- the share of cost backed by confident attribution (branch, dispatch, worktree);
+- the share of changes with no direct spend;
+- an estimate of CI USD.
+
+The command ends with the most expensive changes and the signals that usually explain them:
+coordination share, size, time open and CI runs.
