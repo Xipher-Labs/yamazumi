@@ -20,6 +20,9 @@ import { serveLocalUi } from "./ui.ts";
 import { htmlReport, printPdf } from "./report-html.ts";
 import { resolve } from "node:path";
 import { checksMarkdown, runChecks } from "./checks.ts";
+import { serveMcp } from "./mcp.ts";
+import { buildDemo, DEMO_REPO } from "./demo.ts";
+import { exportDataroom } from "./dataroom.ts";
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -87,14 +90,29 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
-  yamazumi hub add-member <name>`);
+  yamazumi hub add-member <name>
+  yamazumi demo                               synthetic ledger (acme/checkout) to try everything
+  yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`);
   process.exit(1);
 }
 
+// ------------------------------------------------------------------ synthetic demo ledger
+if (cmd === "demo") {
+  const dbPath = values.db === join(homedir(), ".local/share/yamazumi/metrics.db") ? join(homedir(), ".local/share/yamazumi/demo.db") : values.db!;
+  const r = buildDemo(openDb(dbPath));
+  console.error(`[demo] ${r.prs} PRs, ${r.calls} agent calls and ${r.runs} CI runs for ${r.repo} in ${dbPath}`);
+  console.error(`[demo] try: yamazumi report --db ${dbPath} --repo ${DEMO_REPO} --html demo.html   |   yamazumi mcp --db ${dbPath} --repo ${DEMO_REPO}`);
+} else
+// ------------------------------------------------------------------ MCP server (stdio)
+if (cmd === "mcp") {
+  const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+  const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+  serveMcp({ db: openDb(values.db!), repo: values.repo ?? process.env.YAMAZUMI_REPO, prices: values.prices!, fleet, teams });
+} else {
 // ------------------------------------------------------------------ team mode
 if (cmd === "hub" && sub === "add-member") {
   const name = positionals[2];
@@ -235,6 +253,13 @@ if (cmd === "breakdown") {
   const md = out.join("\n");
   if (values.out) writeFileSync(values.out, md); else console.log(md);
 }
+if (cmd === "export:dataroom") {
+  if (!values.out) throw new Error("usage: yamazumi export:dataroom --repo owner/name --out <dir> [--from --to --title]");
+  const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+  const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, teams, title: values.title, dimensions: values.by!.split(",") });
+  console.error(`[dataroom] ${r.files.length} files in ${r.out}: ${r.files.join(", ")}`);
+}
 if (cmd === "check") {
   const findings = runChecks(db, repo, values.prices!);
   console.log(checksMarkdown(findings));
@@ -258,5 +283,6 @@ if (cmd === "export:devlake") {
 if (agentRun || (cmd === "agent" && sub === "push")) {
   const cfg = values.hub && values.token ? { hub: values.hub, token: values.token } : loadAgentConfig(values["agent-config"]!);
   await pushToHub(db, cfg.hub, cfg.token, Number(values.days));
+}
 }
 }

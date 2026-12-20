@@ -62,6 +62,17 @@ The package has no dependencies. From a clone, `node src/cli.ts <command>` runs 
 TypeScript sources directly (Node's built-in type stripping and `node:sqlite`).
 Everything stays on your machine. Agent transcripts and the database never leave it.
 
+## Agents and data rooms
+
+- **MCP server:** `yamazumi mcp` lets Claude Code, Codex, Cursor or any MCP client ask for cost
+  per change, outliers, explanations, checks and before/after comparisons.
+- **Agent skill:** `integrations/skills/yamazumi/SKILL.md`.
+- **Data room:** `yamazumi export:dataroom --out dir` writes a verifiable bundle: report PDF,
+  metrics.json, changes.csv, checks, methodology, and a SHA-256 manifest.
+- **Try it:** `yamazumi demo` builds a synthetic ledger to explore all of it.
+
+See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+
 ## Teams
 
 Each machine runs agentsview plus `yamazumi agent`, which pushes **usage metadata only**

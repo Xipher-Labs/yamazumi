@@ -1,6 +1,6 @@
 {
   "name": "yamazumi",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Measure what agentic software delivery costs, per change that ships and stays.",
   "license": "MIT",
@@ -48,7 +48,12 @@
     "web/assets/MPLUS1p-Medium.ttf",
     "web/assets/Shippori-OFL.txt",
     "web/assets/MPLUS-OFL.txt",
-    "web/assets/logo-claro.svg"
+    "web/assets/logo-claro.svg",
+    "docs/FRAMEWORK.md",
+    "docs/ATTRIBUTION.md",
+    "docs/CI.md",
+    "docs/INTEGRATIONS.md",
+    "integrations"
   ],
   "publishConfig": {
     "access": "public",

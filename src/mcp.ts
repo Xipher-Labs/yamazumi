@@ -1,0 +1,123 @@
+// `yamazumi mcp`: a Model Context Protocol server over stdio (newline-delimited JSON-RPC), so
+// Claude Code, Codex, Cursor or any MCP client can ask Yamazumi about delivery cost directly.
+// No SDK and no dependencies. Read-mostly: every tool queries the local ledger; none writes to
+// GitHub or to agent configuration. Tool errors are returned in the result with isError, as the
+// protocol asks, so the model can see and correct them.
+import type { DatabaseSync } from "node:sqlite";
+import { createInterface } from "node:readline";
+import { changeDetails, breakdownTable, topChanges, type Teams } from "./breakdown.ts";
+import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
+import { runChecks, checksMarkdown } from "./checks.ts";
+import { compare, cutAfterPrs } from "./compare.ts";
+import { outcomes, sumOf } from "./outcomes.ts";
+import type { FleetPeriod } from "./report.ts";
+
+const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; teams: Teams; version: string };
+type Tool = { name: string; title: string; description: string; inputSchema: object; run: (a: any, c: Ctx) => { text: string; data?: unknown } };
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const window = { from: { type: "string", description: "Start date YYYY-MM-DD (default: 30 days ago)" }, to: { type: "string", description: "End date YYYY-MM-DD, exclusive (default: tomorrow)" } };
+const repoProp = { repo: { type: "string", description: "owner/name; defaults to the server's --repo" } };
+const repoOf = (a: any, c: Ctx) => { const r = a.repo ?? c.repo; if (!r) throw new Error("No repository: pass repo as owner/name or start the server with --repo."); return r as string; };
+const span = (a: any) => ({ from: a.from ?? daysAgo(30), to: a.to ?? daysAgo(-1) });
+const money = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const TOOLS: Tool[] = [
+  {
+    name: "delivery_summary", title: "Delivery summary",
+    description: "Agent spend for a period split by what happened to the work (merged, open, closed, reverted, after-close, no PR), cost per merged change, and overhead. Start here.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => {
+      const repo = repoOf(a, c), { from, to } = span(a), o = outcomes(c.db, repo, c.prices, from, to);
+      const merged = sumOf(o, ":merged"), direct = sumOf(o, "direct:");
+      const data = { repo, from, to, total_usd: o.total, merged_prs: o.merged, cost_per_merged_change_usd: o.merged ? o.total / o.merged : null,
+        overhead: direct ? o.total / direct : null, not_merged_share: o.total ? (o.total - merged) / o.total : null, buckets_usd: o.buckets, prs_opened: o.opened, unpriced_calls: o.unpriced };
+      return { data, text: [`${repo}, ${from} to ${to}`, `Agent spend ${money(o.total)} (API-equivalent) for ${o.merged} merged PRs: ${data.cost_per_merged_change_usd == null ? "–" : money(data.cost_per_merged_change_usd)} per merged change, overhead ${data.overhead?.toFixed(2) ?? "–"}x.`,
+        `${((data.not_merged_share ?? 0) * 100).toFixed(1)}% of spend did not go into a merged change.`, "Buckets (USD): " + Object.entries(o.buckets).map(([k, v]) => `${k} ${v!.toFixed(0)}`).join(", ")].join("\n") };
+    },
+  },
+  {
+    name: "cost_by_dimension", title: "Cost per change by dimension",
+    description: "Cost per change grouped by a dimension: area, label:<prefix>, priority, tier, executor, author, size, status, week or team. Shows median and P90 per change, confident-attribution share and CI cost.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window, by: { type: "string", description: "Dimension, e.g. tier, area, executor, size, team" } }, required: ["by"] },
+    run: (a, c) => {
+      const repo = repoOf(a, c), changes = changeDetails(c.db, repo, c.prices, { ...span(a), fleet: c.fleet });
+      return { text: breakdownTable(changes, a.by, c.teams) };
+    },
+  },
+  {
+    name: "cost_percentiles_by_week", title: "Weekly cost percentiles",
+    description: "P50, P90, P99 and max of agent cost per merged change, by the week it merged. Use instead of averages to see the typical change and the expensive tail over time.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => {
+      const rows = weeklyPercentiles(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet }));
+      return { data: rows, text: ["| Week | Merged | P50 | P90 | P99 | Max |", "|---|---|---|---|---|---|", ...rows.map((w) => `| ${w.week} | ${w.n} | ${money(w.p50)} | ${money(w.p90)} | ${money(w.p99)} | ${money(w.max)} |`)].join("\n") };
+    },
+  },
+  {
+    name: "most_expensive_changes", title: "Most expensive changes",
+    description: "The most expensive changes in a period with coordination share, size, time open, CI runs and tier. Follow up with explain_change.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window, limit: { type: "number", description: "How many (default 10)" } } },
+    run: (a, c) => ({ text: topChanges(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet }), Math.min(Number(a.limit ?? 10), 50)) }),
+  },
+  {
+    name: "explain_change", title: "Explain a change's cost",
+    description: "Why one pull request cost what it cost: direct vs coordination, the sessions that paid for it, token mix (cache reads/writes, output) and drivers such as long contexts, review rounds, queue re-entries, size or time open.",
+    inputSchema: { type: "object", properties: { ...repoProp, pr: { type: "number", description: "Pull request number" } }, required: ["pr"] },
+    run: (a, c) => { const e = explainChange(c.db, repoOf(a, c), Number(a.pr), c.prices); return { data: e, text: explainMarkdown(e) }; },
+  },
+  {
+    name: "attribution_checks", title: "Attribution checks",
+    description: "Runs Yamazumi's attribution invariants and anomaly detectors. Any failed invariant means the numbers are wrong; anomalies list PRs to inspect.",
+    inputSchema: { type: "object", properties: { ...repoProp } },
+    run: (a, c) => { const f = runChecks(c.db, repoOf(a, c), c.prices); return { data: f, text: checksMarkdown(f) }; },
+  },
+  {
+    name: "compare_before_after", title: "Before / after a change",
+    description: "Compares same-length windows around a cut (a CI fix or a queue policy landing): merge-group minutes, PRs per hour, queue yield, manual removals, runner wait and runner hours per merged PR. Give a cut time or a list of PRs whose last merge is the cut.",
+    inputSchema: { type: "object", properties: { ...repoProp, cut: { type: "string", description: "ISO time of the change" }, cut_after_prs: { type: "array", items: { type: "number" } }, span_hours: { type: "number", description: "Window per side (default 24)" } } },
+    run: (a, c) => {
+      const repo = repoOf(a, c), cut = a.cut ?? (a.cut_after_prs?.length ? cutAfterPrs(c.db, repo, a.cut_after_prs) : undefined);
+      if (!cut) throw new Error("Pass cut (ISO time) or cut_after_prs.");
+      return { text: compare(c.db, repo, cut, Number(a.span_hours ?? 24)) };
+    },
+  },
+];
+
+export function serveMcp(ctx: Omit<Ctx, "version">) {
+  const c: Ctx = { ...ctx, version: VERSIONS[2] };
+  const send = (msg: object) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", (line) => {
+    if (!line.trim()) return;
+    let m: any;
+    try { m = JSON.parse(line); } catch { return send({ id: null, error: { code: -32700, message: "Parse error" } }); }
+    const reply = (result: object) => m.id !== undefined && send({ id: m.id, result });
+    const fail = (code: number, message: string) => m.id !== undefined && send({ id: m.id, error: { code, message } });
+    const requested = m.params?._meta?.["io.modelcontextprotocol/protocolVersion"] ?? m.params?.protocolVersion;
+    if (requested && VERSIONS.includes(requested)) c.version = requested;
+    switch (m.method) {
+      case "initialize":
+        return reply({ protocolVersion: c.version, capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "yamazumi", title: "Yamazumi", version: "0.1.0" },
+          instructions: "Yamazumi measures agentic software delivery: what each change cost in agent tokens, where spend went (merged, open, closed, no PR), why expensive changes cost more, CI and merge-queue waste. Call delivery_summary first, then cost_by_dimension, most_expensive_changes and explain_change. Dollars are API-equivalent list prices, not a subscription bill." });
+      case "ping": return reply({});
+      case "tools/list":
+        return reply({ resultType: "complete", tools: TOOLS.map(({ name, title, description, inputSchema }) => ({ name, title, description, inputSchema, annotations: { readOnlyHint: true, openWorldHint: false } })) });
+      case "tools/call": {
+        const tool = TOOLS.find((t) => t.name === m.params?.name);
+        if (!tool) return fail(-32602, `Unknown tool: ${m.params?.name}`);
+        try {
+          const { text, data } = tool.run(m.params?.arguments ?? {}, c);
+          return reply({ resultType: "complete", content: [{ type: "text", text }], ...(data !== undefined ? { structuredContent: { result: data } } : {}), isError: false });
+        } catch (e) {
+          return reply({ resultType: "complete", content: [{ type: "text", text: (e as Error).message.replace(/^usage: /, "") }], isError: true });
+        }
+      }
+      default:
+        if (m.id === undefined) return; // notifications (initialized, cancelled, ...)
+        return fail(-32601, `Method not found: ${m.method}`);
+    }
+  });
+}

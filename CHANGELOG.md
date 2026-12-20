@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. Metric definition changes are
 always called out, because they change the numbers.
 
+## 0.2.0 — 2026-12-20
+
+- `yamazumi mcp`: Model Context Protocol server over stdio with read-only tools
+  (delivery_summary, cost_by_dimension, cost_percentiles_by_week, most_expensive_changes,
+  explain_change, attribution_checks, compare_before_after). No SDK, no dependencies.
+- Agent skill in `integrations/skills/yamazumi`.
+- `export:dataroom`: report, metrics.json, changes.csv, checks.json, METHODOLOGY.md and a
+  SHA-256 MANIFEST.json.
+- `yamazumi demo`: deterministic synthetic ledger (acme/checkout) for trying everything.
+
 ## 0.1.0 — 2026-12-20
 
 First public version, published to npm as `yamazumi`.
