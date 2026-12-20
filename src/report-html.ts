@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { outcomes, type Outcomes, sumOf } from "./outcomes.ts";
 import { changeDetails, dimension, type ChangeDetail, type Teams } from "./breakdown.ts";
 import { explainChange, weeklyPercentiles } from "./explain.ts";
+import { runChecks } from "./checks.ts";
 import type { FleetPeriod } from "./report.ts";
 
 const ASSETS = new URL("../web/assets/", import.meta.url).pathname;
@@ -191,6 +192,10 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
      <p class="lead">Runner hours estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
     <div class="col"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
      ${fleetDays.usd ? `<h2>Fleet cost</h2><p>The self-hosted fleet cost ${usd(fleetDays.usd)} in the days its price is known. With a fixed-price fleet, wasted runs raise the wait for every other job, not the bill.</p>` : ""}</div></div>`);
+
+  const checks = runChecks(db, repo, o.prices);
+  page("Checks", "Attribution checks run on this data", `<p class="lead">Invariants must always hold; a failure means the numbers are wrong. Anomalies are patterns that have hidden misattribution before; each lists the changes to inspect.</p>
+    ${table(["Result", "Kind", "Check", "Detail"], checks.map((f) => [f.ok ? "ok" : f.kind === "invariant" ? "FAIL" : "review", f.kind, f.check, f.detail + ((f.prs?.length ?? 0) ? " · " + f.prs!.slice(0, 6).map((n) => "#" + n).join(" ") : "")]))}`);
 
   page("Method and limits", "How these numbers were made", `<div class="row"><div class="col">${table(["Step", "How"], [
       ["Agent calls", "Local agent logs (agentsview or Yamazumi's parsers) and native OpenTelemetry. Each call counted once."],

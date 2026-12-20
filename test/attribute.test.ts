@@ -45,3 +45,13 @@ test("an orchestrator standing in a PR worktree is coordination, not that PR's c
   assert.deepEqual(get("o1"), { pr_number: null, rule: "5-coordination" });
   assert.deepEqual(get("w1"), { pr_number: 7, rule: "1-branch" });
 });
+
+test("PR numbers mentioned by a session working on another project never charge this repo", () => {
+  const db = openDb(":memory:");
+  db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run(REPO, 45, "Docs", "MERGED", "docs/x", "main", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z");
+  db.prepare("INSERT INTO session_pr_evidence (tool, session_id, repo, pr_number, kind, hits) VALUES ('agent','other',?,45,'mention',60)").run(REPO);
+  db.prepare("INSERT INTO llm_calls (tool, call_id, session_id, ts, model, cwd, branch, output_tokens) VALUES ('agent','x1','other','2026-01-01T05:00:00Z','m','/projects/landing','codex/crm-ux',10)").run();
+  attribute(db, REPO);
+  assert.deepEqual({ ...(db.prepare("SELECT pr_number, rule FROM call_attr WHERE call_id='x1'").get() as any) }, { pr_number: null, rule: "6-unattributed" });
+});

@@ -19,6 +19,7 @@ import { changesCsv, exportChanges } from "./export-changes.ts";
 import { serveLocalUi } from "./ui.ts";
 import { htmlReport, printPdf } from "./report-html.ts";
 import { resolve } from "node:path";
+import { checksMarkdown, runChecks } from "./checks.ts";
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -86,7 +87,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
@@ -149,7 +150,8 @@ if (cmd === "hub" && sub === "serve") {
         const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
         await collectGithub(db, values.repo!, since);
         attribute(db, values.repo!);
-        console.error("[hub] pull requests refreshed, attribution recomputed");
+        const failed = runChecks(db, values.repo!, values.prices!).filter((f) => f.kind === "invariant" && !f.ok);
+        console.error(failed.length ? `[hub] attribution recomputed; ${failed.length} invariant checks FAILED: ${failed.map((f) => f.check).join("; ")}` : "[hub] pull requests refreshed, attribution recomputed, checks passed");
       } catch (e) { console.error("[hub] recompute failed", e); }
     }, 60_000);
   };
@@ -195,7 +197,12 @@ if (cmd === "attribute" || cmd === "report") {
   if (values["github-db"]) {
     db.exec(`ATTACH '${values["github-db"]}' AS gh; INSERT OR REPLACE INTO prs SELECT * FROM gh.prs; DETACH gh;`);
   }
-  if (cmd === "attribute") attribute(db, repo);
+  if (cmd === "attribute") {
+    attribute(db, repo);
+    const failed = runChecks(db, repo, values.prices!).filter((f) => !f.ok);
+    for (const f of failed) console.error(`[check] ${f.kind === "invariant" ? "FAIL" : "review"}: ${f.check} — ${f.detail}`);
+    if (!failed.length) console.error("[check] all attribution checks passed");
+  }
   else if (values.html || values.pdf) {
     const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
     const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
@@ -227,6 +234,11 @@ if (cmd === "breakdown") {
   out.push("## Most expensive changes", "", topChanges(changes), "", "Run `yamazumi explain --pr <number>` for why a change cost what it cost.", "");
   const md = out.join("\n");
   if (values.out) writeFileSync(values.out, md); else console.log(md);
+}
+if (cmd === "check") {
+  const findings = runChecks(db, repo, values.prices!);
+  console.log(checksMarkdown(findings));
+  if (findings.some((f) => f.kind === "invariant" && !f.ok)) process.exit(2);
 }
 if (cmd === "explain") {
   if (!values.pr) throw new Error("usage: yamazumi explain --repo owner/name --pr <number>");

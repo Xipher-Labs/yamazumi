@@ -68,11 +68,37 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
   -- calls on the branch of a PR that had already closed, with no newer PR on that branch
   DROP TABLE IF EXISTS call_after_close;
   CREATE TABLE call_after_close AS
-    SELECT DISTINCT b.tool, b.call_id
+    SELECT b.tool, b.call_id, min(w.number) AS closed_pr
     FROM call_branch b JOIN call_pr_branch pb USING(tool, call_id)
     JOIN pr_window w ON w.head_ref IN (b.rec_branch, b.wt_branch) AND w.jc IS NOT NULL AND julianday(b.ts) > w.j1
-    WHERE pb.pr_rec IS NULL AND pb.pr_wt IS NULL;
+    WHERE pb.pr_rec IS NULL AND pb.pr_wt IS NULL
+    GROUP BY 1, 2;
   CREATE INDEX ix_cac ON call_after_close(tool, call_id);
+
+  -- Sessions in this repository's scope: they ran in a directory named after the repo, worked on
+  -- one of its PR branches, are named by a commit trailer, or were dispatched for it. Evidence from any other session (a PR
+  -- number mentioned while working on another project) never charges this repo's PRs.
+  DROP TABLE IF EXISTS session_scope;
+  CREATE TABLE session_scope AS
+    SELECT DISTINCT c.tool, c.session_id FROM llm_calls c
+    LEFT JOIN call_pr_branch pb USING(tool, call_id)
+    WHERE lower(coalesce(c.cwd, '')) LIKE '%${repo.split("/")[1].toLowerCase()}%' OR coalesce(pb.pr_rec, pb.pr_wt) IS NOT NULL
+    UNION
+    SELECT DISTINCT tool, session_id FROM sessions WHERE lower(coalesce(start_cwd, '')) LIKE '%${repo.split("/")[1].toLowerCase()}%'
+      OR lower(coalesce(repo_url, '')) LIKE '%${repo.toLowerCase()}%'
+    UNION
+    -- a commit trailer in this repo names the session explicitly
+    SELECT DISTINCT s.tool, s.session_id FROM pr_session_trailers t JOIN sessions s ON s.session_id = t.session_id AND (t.tool IS NULL OR t.tool = s.tool)
+    WHERE t.repo = '${repo}';
+  CREATE INDEX ix_scope ON session_scope(tool, session_id);
+
+  -- Branch switching: orchestrators bounce between PR worktrees; serial workers move once per branch.
+  DROP TABLE IF EXISTS session_switches;
+  CREATE TABLE session_switches AS
+    WITH b AS (SELECT tool, session_id, ts, coalesce(rec_branch, wt_branch) br FROM call_branch WHERE coalesce(rec_branch, wt_branch) IS NOT NULL),
+    s AS (SELECT tool, session_id, br, lag(br) OVER (PARTITION BY tool, session_id ORDER BY ts) prev FROM b)
+    SELECT tool, session_id, count(DISTINCT br) branches, sum(br <> prev) switches FROM s GROUP BY 1, 2;
+  CREATE INDEX ix_sw ON session_switches(tool, session_id);
 
   -- session evidence: distinct PRs per session (links + mentions + branches it worked on)
   DROP TABLE IF EXISTS session_prs;
@@ -92,6 +118,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       WHERE coalesce(pb.pr_rec, pb.pr_wt) IS NOT NULL
       GROUP BY 1,2,3
     ) WHERE pr_number IN (SELECT number FROM prs WHERE repo='${repo}')
+      AND (tool, session_id) IN (SELECT tool, session_id FROM session_scope)
     GROUP BY 1,2,3;
 
   -- focused = one PR holds >= 50% of the session's evidence weight (or < minPrs PRs);
@@ -105,7 +132,9 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         count(*) OVER (PARTITION BY tool, session_id) n_prs
       FROM session_prs)
     SELECT tool, session_id, n_prs, pr_number AS top_pr, 1.0 * weight / tot AS top_share,
-      CASE WHEN n_prs >= ${orchestratorPrs} AND 1.0 * weight / tot < 0.5 THEN 'orchestrator'
+      CASE WHEN (n_prs >= ${orchestratorPrs} AND 1.0 * weight / tot < 0.5)
+             OR (SELECT sw.switches >= 20 * sw.branches AND sw.branches >= 3 FROM session_switches sw
+                 WHERE sw.tool = ranked.tool AND sw.session_id = ranked.session_id) THEN 'orchestrator'
            WHEN n_prs < ${minPrs} OR 1.0 * weight / tot >= 0.5 THEN 'focused' ELSE 'coordinator' END AS cls
     FROM ranked WHERE rn = 1;
 
@@ -147,6 +176,17 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       JOIN dispatch_pr dp ON dp.dispatch_id = o.dispatch_id)
     SELECT tool, call_id, pr FROM m WHERE rn = 1;
   CREATE INDEX ix_cd ON call_dispatch(tool, call_id);
+
+  -- A dispatch names the PR, but work after that PR closed (+1 h) still did not go into it.
+  INSERT INTO call_after_close
+    SELECT cd.tool, cd.call_id, cd.pr FROM call_dispatch cd JOIN llm_calls c USING(tool, call_id)
+    JOIN prs p ON p.repo = '${repo}' AND p.number = cd.pr
+    WHERE p.closed_at IS NOT NULL AND julianday(c.ts) > julianday(p.closed_at) + 1.0 / 24
+      AND (cd.tool, cd.call_id) NOT IN (SELECT tool, call_id FROM call_after_close);
+  DELETE FROM call_dispatch WHERE (tool, call_id) IN (SELECT tool, call_id FROM call_after_close);
+  -- Sessions Orca dispatched for this repo are in its scope.
+  INSERT INTO session_scope SELECT DISTINCT tool, session_id FROM orca_dispatch WHERE role = 'worker'
+    AND (tool, session_id) NOT IN (SELECT tool, session_id FROM session_scope);
 
   -- sessions Orca knows only as coordinators (never as workers)
   DROP TABLE IF EXISTS orca_coordinators;

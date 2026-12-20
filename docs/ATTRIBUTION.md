@@ -119,3 +119,29 @@ Subscriptions make API-equivalent cost an *opportunity* cost, not a bill.
 - Codex rollouts rarely carry a branch; attribution depends on worktree reuse and mentions.
 - Deleted local logs cannot be recovered; the measurable window starts at the oldest
   surviving transcript per tool.
+
+## Checks
+
+`yamazumi check --repo owner/name` runs after every `attribute` (and on the hub after each
+recompute). It exits with status 2 when an invariant fails, so it can gate a pipeline.
+
+Invariants (must always hold):
+- every call has exactly one attribution;
+- the coordination shares of each session sum to 1;
+- branch and worktree charges fall inside the PR's window (created − 7 days to closed + 1 hour);
+- only sessions that worked in the repository charge its PRs (directory, PR branch, dispatch or
+  commit trailer). A PR number mentioned while working on another project never counts;
+- orchestrator sessions never charge a PR directly;
+- work done after a PR closed is never charged to that PR.
+
+Anomalies (inspect with `yamazumi explain --pr N`; not necessarily wrong):
+- sessions that bounce between branches and still charge a PR directly;
+- marathon sessions, active far longer than the PR they charge;
+- direct cost above 10 × the tier median and above USD 100 (promotion PRs excluded);
+- PRs charged by sessions linked to the repository only through a branch name.
+
+Each rule here was added after a real case. In the Licitar case:
+- a campaign orchestrator charged USD 994 of orchestration to one PR;
+- a session working on another project charged USD 1,285 to a documentation PR, because it
+  mentioned the same PR numbers;
+- Orca dispatch records kept charging PRs after they closed.

@@ -24,6 +24,11 @@ First public version, published to npm as `yamazumi`.
 - `report --html/--pdf`: a print-ready delivery report in the Yamazumi look, covering all
   work (open, closed, reverted, after-close, no PR), cost per change by dimension, outliers,
   merge queue and CI. `--pdf` uses a local Chrome, Chromium or Edge.
+- `check`: attribution invariants (exit 2 on failure) and anomaly detectors, run after every
+  `attribute`, on the hub, and printed in the report.
+- Attribution: only sessions that worked in the repository (directory, PR branch, dispatch,
+  commit trailer) can charge its PRs; sessions that bounce between branches are orchestrators;
+  dispatched work after the PR closed is not charged to it. **Metric change.**
 - `explain --pr N`: why a change cost what it cost (sessions, token mix, size, review rounds,
   queue entries, time open). `breakdown` and the report show weekly P50/P90/P99 of cost per
   merged change instead of averages, and the report lists the most expensive merged changes
