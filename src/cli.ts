@@ -36,7 +36,7 @@ const { values, positionals } = parseArgs({
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
     "devlake-env": { type: "string", default: new URL("../deploy/.env", import.meta.url).pathname },
-    collector: { type: "string", default: "native" }, // native (Yamazumi parsers) | agentsview
+    collector: { type: "string", default: "auto" }, // auto | agentsview | native (Yamazumi parsers)
     "agentsview-db": { type: "string", default: join(homedir(), ".agentsview/sessions.db") },
     "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
     hub: { type: "string" },
@@ -127,6 +127,9 @@ if (cmd === "hub" && sub === "serve") {
 const repo = values.repo;
 if (!repo) throw new Error("--repo owner/name is required");
 const agentRun = cmd === "agent" && sub === "run";
+// auto: agentsview when its archive exists (more agents, verified identical token counts),
+// otherwise Yamazumi's own Claude Code / Codex parsers.
+if (values.collector === "auto") values.collector = existsSync(values["agentsview-db"]!) ? "agentsview" : "native";
 const collectAll = cmd === "collect" || agentRun;
 
 if (cmd === "collect:agentsview" || (collectAll && values.collector === "agentsview")) {

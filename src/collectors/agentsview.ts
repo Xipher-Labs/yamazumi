@@ -3,13 +3,15 @@
 // read-only and keeps only usage metadata: no message text, tool output or file content.
 //
 // Mapping:
-// - usage_events  → llm_calls (one row per priced model response, deduped by agentsview)
-// - messages      → timestamp and Claude request id of that response (OTel dedupe key)
+// - messages.token_usage → llm_calls (one row per model response; Claude request id kept
+//                          as the OpenTelemetry dedupe key)
+// - usage_events  → llm_calls only for sessions whose agent records session-level totals
 // - sessions      → cwd, git branch, parent session, PR links (session_pr_evidence)
 //
 // Branch and cwd are per session in agentsview (per call in Yamazumi's own parsers), so
 // attribution rule 1 uses the session branch.
 import { DatabaseSync } from "node:sqlite";
+import { prMentionRegexes } from "../util.ts";
 
 const TOOL: Record<string, string> = { claude: "claude-code" };
 
@@ -31,7 +33,7 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
     VALUES (?,?,?,?,?,?,?)`);
   const upEvidence = db.prepare(`INSERT INTO session_pr_evidence(tool,session_id,repo,pr_number,kind,hits)
     VALUES (?,?,?,?,'pr-link',1) ON CONFLICT DO NOTHING`);
-  const ctx = new Map<string, { tool: string; sid: string; cwd: string | null; branch: string | null; parent: string | null }>();
+  const ctx = new Map<string, { tool: string; sid: string; agentId: string | null; cwd: string | null; branch: string | null; parent: string | null }>();
 
   db.exec("BEGIN");
   for (const s of sessions) {
@@ -40,7 +42,11 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
     const cwd = s.cwd || s.start_cwd || null;
     const branch = s.git_branch || null;
     const parent = s.parent_session_id ? stripAgentPrefix(s.parent_session_id, s.agent) : null;
-    ctx.set(s.id, { tool, sid, cwd, branch, parent });
+    // Claude sub-agents fold into the session that launched them (framework unit rule), as
+    // Yamazumi's own parser does; other agents keep child sessions separate.
+    const fold = tool === "claude-code" && s.relationship_type === "subagent" && parent;
+    ctx.set(s.id, { tool, sid: fold ? parent! : sid, agentId: fold ? sid : null, cwd, branch, parent });
+    if (fold) continue;
     upSession.run(tool, sid, parent, s.relationship_type || s.session_kind || s.entrypoint || null, cwd, branch, `agentsview:${s.machine}`);
     let links: any[] = [];
     try { links = s.structured_pr_links ? JSON.parse(s.structured_pr_links) : []; } catch { /* malformed */ }
@@ -50,42 +56,93 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
   }
   db.exec("COMMIT");
 
+  // PR mentions in the session's own commands and outputs (gh pr <verb> N, pull URLs, --pr N),
+  // the same evidence Yamazumi's parsers extract. Content is scanned locally; only the PR
+  // number and a hit count are stored.
+  const mentionRes = prMentionRegexes(repo);
+  const mentions = new Map<string, number>();
+  const scan = (sessionId: string, text: string | null) => {
+    const c = ctx.get(sessionId);
+    if (!c || !text) return;
+    for (const re of mentionRes) {
+      re.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(text))) {
+        const k = `${c.tool}\u0000${c.sid}\u0000${m[1]}`;
+        mentions.set(k, (mentions.get(k) ?? 0) + 1);
+      }
+    }
+  };
+  const hint = "(x LIKE '%pull/%' OR x LIKE '%gh pr %' OR x LIKE '%--pr%')";
+  for (const r of av.prepare(`SELECT session_id, input_json AS a, result_content AS b FROM tool_calls
+      WHERE ${hint.replaceAll("x", "input_json")} OR ${hint.replaceAll("x", "result_content")}`).iterate() as Iterable<any>) {
+    scan(r.session_id, r.a); scan(r.session_id, r.b);
+  }
+  for (const r of av.prepare(`SELECT session_id, content AS a FROM messages WHERE ${hint.replaceAll("x", "content")}`).iterate() as Iterable<any>) {
+    scan(r.session_id, r.a);
+  }
+  const upMention = db.prepare(`INSERT INTO session_pr_evidence(tool,session_id,repo,pr_number,kind,hits)
+    VALUES (?,?,?,?,'mention',?) ON CONFLICT DO UPDATE SET hits = excluded.hits`);
+  db.exec("BEGIN");
+  for (const [k, hits] of mentions) {
+    const [tool, sid, pr] = k.split("\u0000");
+    upMention.run(tool, sid, repo, Number(pr), hits);
+  }
+  db.exec("COMMIT");
+
+  // Per-response usage lives in messages.token_usage (JSON, provider-shaped); usage_events
+  // holds session-level totals for agents that only record those.
   const rows = av.prepare(`
+    SELECT m.session_id, m.ordinal, m.timestamp, m.model, m.claude_request_id, m.claude_message_id,
+           m.is_sidechain, m.token_usage
+    FROM messages m WHERE m.token_usage <> ''`).iterate() as Iterable<any>;
+  const sessionTotals = av.prepare(`
     SELECT u.id, u.session_id, u.model, u.input_tokens, u.output_tokens, u.cache_creation_input_tokens,
-           u.cache_read_input_tokens, u.reasoning_tokens, u.cost_microdollars, u.dedup_key, u.occurred_at,
-           m.timestamp AS msg_ts, m.claude_request_id, m.claude_message_id, m.is_sidechain
+           u.cache_read_input_tokens, u.reasoning_tokens, u.cost_microdollars, u.dedup_key, u.occurred_at
     FROM usage_events u
-    LEFT JOIN messages m ON m.session_id = u.session_id AND m.ordinal = u.message_ordinal`).iterate() as Iterable<any>;
+    WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = u.session_id AND m.token_usage <> '')`).all() as any[];
 
   const ins = db.prepare(`INSERT INTO llm_calls
     (tool,call_id,session_id,agent_id,ts,model,cwd,branch,input_tokens,cache_read_tokens,cache_write_tokens,
      output_tokens,reasoning_tokens,raw_lines,source,request_id,cost_usd)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,1,'agentsview',?,?)
     ON CONFLICT(tool,call_id) DO UPDATE SET
-      input_tokens=excluded.input_tokens, cache_read_tokens=excluded.cache_read_tokens,
-      cache_write_tokens=excluded.cache_write_tokens, output_tokens=excluded.output_tokens,
-      reasoning_tokens=excluded.reasoning_tokens, cost_usd=excluded.cost_usd,
+      input_tokens=max(input_tokens,excluded.input_tokens), cache_read_tokens=max(cache_read_tokens,excluded.cache_read_tokens),
+      cache_write_tokens=max(cache_write_tokens,excluded.cache_write_tokens), output_tokens=max(output_tokens,excluded.output_tokens),
+      reasoning_tokens=max(reasoning_tokens,excluded.reasoning_tokens), raw_lines=raw_lines+1,
       cwd=excluded.cwd, branch=excluded.branch`);
   // A transcript row from agentsview supersedes the OpenTelemetry row of the same request.
   const dropOtel = db.prepare("DELETE FROM llm_calls WHERE tool = ? AND source = 'otel' AND request_id = ?");
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
   let n = 0;
   db.exec("BEGIN");
   for (const r of rows) {
     const c = ctx.get(r.session_id);
-    if (!c) continue;
-    const ts = r.occurred_at || r.msg_ts;
-    if (!ts) continue;
+    if (!c || !r.timestamp || r.model === "<synthetic>") continue;
+    let u: any;
+    try { u = JSON.parse(r.token_usage); } catch { continue; }
+    // Both providers report reasoning inside output_tokens; the breakdown is kept separately.
+    const reasoning = num(u.reasoning_tokens) || num(u.output_tokens_details?.thinking_tokens);
     const req = r.claude_request_id || null;
     // Claude message ids match Yamazumi's own parser keys, so both collectors stay comparable.
-    const callId = r.claude_message_id || `av:${r.dedup_key || r.id}`;
-    ins.run(c.tool, callId, c.sid, r.is_sidechain ? "sidechain" : null, ts, r.model, c.cwd, c.branch,
-      r.input_tokens, r.cache_read_input_tokens, r.cache_creation_input_tokens, r.output_tokens,
-      r.reasoning_tokens, req, r.cost_microdollars == null ? null : r.cost_microdollars / 1e6);
+    const callId = r.claude_message_id || `av:${r.session_id}:${r.ordinal}`;
+    ins.run(c.tool, callId, c.sid, c.agentId, r.timestamp, r.model || null, c.cwd, c.branch,
+      num(u.input_tokens), num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens),
+      num(u.output_tokens), reasoning, req, null);
     if (req) dropOtel.run(c.tool, req);
     if (++n % 50000 === 0) { db.exec("COMMIT"); db.exec("BEGIN"); log(`[agentsview] ${n} calls`); }
   }
+  for (const r of sessionTotals) {
+    const c = ctx.get(r.session_id);
+    const ts = r.occurred_at;
+    if (!c || !ts) continue;
+    ins.run(c.tool, `av:u:${r.dedup_key || r.id}`, c.sid, null, ts, r.model, c.cwd, c.branch,
+      r.input_tokens, r.cache_read_input_tokens, r.cache_creation_input_tokens, r.output_tokens,
+      r.reasoning_tokens, null, r.cost_microdollars == null ? null : r.cost_microdollars / 1e6);
+    n++;
+  }
   db.exec("COMMIT");
   av.close();
-  log(`[agentsview] ${sessions.length} sessions, ${n} calls`);
+  log(`[agentsview] ${sessions.length} sessions, ${n} calls, ${mentions.size} session→PR mentions`);
 }

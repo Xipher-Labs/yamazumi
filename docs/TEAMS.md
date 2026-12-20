@@ -88,6 +88,20 @@ Hub security in v0: per-member bearer tokens stored as SHA-256 hashes and compar
 constant time; 64 MiB request cap; a member cannot overwrite another member's rows;
 paths (cwd) and branch names are sent because attribution needs them.
 
+## Parity check (2026-12-20, one machine, 12–19 Dec)
+
+- Claude Code: on the 20,945 responses both collectors saw, token counts are identical
+  (0 rows differ). agentsview found 5,865 more responses that Yamazumi's parser had missed
+  (a coordinator session outside the folders it was pointed at): a strict superset.
+- Codex: daily totals within 0.1–0.6% on full days.
+- Attribution with agentsview (sub-agents folded into their parent, PR mentions extracted
+  locally): direct 43.7%, coordination 46.0%, unattributed 10.2% of output, versus 52.1 /
+  41.5 / 6.4% with Yamazumi's parsers. The difference is the branch: agentsview keeps one
+  branch per session, Yamazumi's parser one per call (rule 1 drops from 7.1% to 2.3%).
+  Upstream candidate: per-message cwd/branch in agentsview (Claude transcripts carry them).
+
+Default collector: `auto` = agentsview when its archive exists, else Yamazumi's parsers.
+
 ## Open questions
 
 - Parity check: agentsview totals versus Yamazumi's validated ledger for the same window.

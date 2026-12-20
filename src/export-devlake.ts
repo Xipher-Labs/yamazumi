@@ -73,7 +73,7 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
   for (const r of rows) {
     const p = priceOf(r.model);
     const api = p
-      ? (r.input_tokens * p.input + r.cache_read_tokens * p.cache_read + r.cache_write_tokens * p.cache_write + (r.output_tokens + r.reasoning_tokens) * p.output) / 1e6
+      ? (r.input_tokens * p.input + r.cache_read_tokens * p.cache_read + r.cache_write_tokens * p.cache_write + r.output_tokens * p.output) / 1e6 // reasoning is a subset of output for both providers
       : null;
     const cwd: string | null = r.cwd_any;
     const inScope = r.pr_number != null || (cwd ?? "").toLowerCase().includes(scopeName) ? 1 : 0;

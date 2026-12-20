@@ -41,7 +41,7 @@ export async function collectOtel(db: DatabaseSync, dir: string, log = console.e
     (tool,call_id,session_id,agent_id,ts,model,input_tokens,cache_read_tokens,cache_write_tokens,output_tokens,reasoning_tokens,raw_lines,source,request_id,cost_usd,query_source)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,1,'otel',?,?,?)
     ON CONFLICT(tool,call_id) DO NOTHING`);
-  const hasLog = db.prepare("SELECT 1 FROM llm_calls WHERE tool='claude-code' AND source='log' AND request_id=? LIMIT 1");
+  const hasLog = db.prepare("SELECT 1 FROM llm_calls WHERE tool='claude-code' AND source <> 'otel' AND request_id=? LIMIT 1");
   let calls = 0, skippedDup = 0;
   for (const file of files) {
     const st = statOrNull(file);
@@ -80,6 +80,6 @@ export async function collectOtel(db: DatabaseSync, dir: string, log = console.e
     db.exec("COMMIT");
   }
   const drop = db.prepare(`DELETE FROM llm_calls WHERE tool='codex' AND source='otel'
-    AND session_id IN (SELECT DISTINCT session_id FROM llm_calls WHERE tool='codex' AND source='log')`).run();
+    AND session_id IN (SELECT DISTINCT session_id FROM llm_calls WHERE tool='codex' AND source <> 'otel')`).run();
   log(`[otel] ${files.length} files, ${calls} new calls, ${skippedDup} already in transcripts, ${drop.changes} codex rows superseded by rollouts`);
 }

@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS llm_calls (
   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
   cache_write_tokens INTEGER NOT NULL DEFAULT 0,
   output_tokens INTEGER NOT NULL DEFAULT 0,
-  reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+  reasoning_tokens INTEGER NOT NULL DEFAULT 0,  -- subset of output_tokens (breakdown only)
   raw_lines INTEGER NOT NULL DEFAULT 1,  -- transcript lines that carried this call (dup detection)
   PRIMARY KEY (tool, call_id)
 );

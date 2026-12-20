@@ -1,5 +1,6 @@
 -- Yamazumi views over DevLake's domain layer + the yz_ tables written by `yamazumi export:devlake`.
 -- Direct = attribution rules 1-4 (docs/ATTRIBUTION.md); overhead = rules 5-6.
+-- reasoning_tokens is a breakdown of output_tokens (Anthropic and OpenAI both include it), never add them.
 
 -- One row per pull request: delivery facts from DevLake, direct agent cost from Yamazumi.
 CREATE OR REPLACE VIEW yz_pr AS
@@ -19,10 +20,10 @@ FROM pull_requests pr
 JOIN repos r ON r.id = pr.base_repo_id
 LEFT JOIN yz_pr_meta m ON m.repo = r.name AND m.number = pr.pull_request_key
 LEFT JOIN (
-  SELECT repo, pr_number, count(*) AS calls, sum(output_tokens + reasoning_tokens) AS output_tokens,
+  SELECT repo, pr_number, count(*) AS calls, sum(output_tokens) AS output_tokens,
          sum(api_cost_usd) AS api_cost_usd,
          sum(CASE WHEN tool = 'claude-code' THEN output_tokens END) AS claude_output,
-         sum(CASE WHEN tool = 'codex' THEN output_tokens + reasoning_tokens END) AS codex_output
+         sum(CASE WHEN tool = 'codex' THEN output_tokens END) AS codex_output
   FROM yz_calls WHERE rule NOT IN ('5-coordination', '6-unattributed') GROUP BY repo, pr_number
 ) c ON c.repo = r.name AND c.pr_number = pr.pull_request_key
 LEFT JOIN (
@@ -41,7 +42,7 @@ SELECT DATE_SUB(DATE(ts), INTERVAL WEEKDAY(ts) DAY) AS week,
        sum(CASE WHEN rule IN ('1-branch','2-orca-dispatch','3-worktree','4-session') THEN api_cost_usd END) AS direct_cost_usd,
        sum(CASE WHEN rule = '5-coordination' THEN api_cost_usd END) AS coordination_cost_usd,
        sum(CASE WHEN rule = '6-unattributed' OR rule IS NULL THEN api_cost_usd END) AS unattributed_cost_usd,
-       sum(output_tokens + reasoning_tokens) AS output_tokens,
+       sum(output_tokens) AS output_tokens,
        sum(CASE WHEN source = 'otel' AND query_source NOT IN ('sdk', 'repl_main_thread') THEN api_cost_usd END) AS agent_internal_cost_usd
 FROM yz_calls WHERE in_scope = 1 GROUP BY week;
 
