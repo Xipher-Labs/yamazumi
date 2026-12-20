@@ -53,3 +53,7 @@ test("CSV uses the web contract header", () => {
   const csv = changesCsv(exportChanges(fixture(), REPO, PRICES, { asOf: "2026-03-01T00:00:00Z" }));
   assert.equal(csv.split("\n")[0], "id,date,repo,direct_usd,coordination_usd,tokens,minutes,status");
 });
+
+test("a database without attribution gives a clear error, not a crash", () => {
+  assert.throws(() => exportChanges(openDb(":memory:"), REPO, PRICES), /No attribution yet/);
+});

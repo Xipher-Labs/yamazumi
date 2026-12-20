@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/logo.svg" alt="yamazumi" width="320">
+  <img src="https://raw.githubusercontent.com/Xipher-Labs/yamazumi/main/docs/brand/logo.svg" alt="yamazumi" width="320">
 </p>
 
 <p align="center">
@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/reports.png" alt="Delivery report: cost per delivered change, spend by day, yield, intensity, latency and overhead (synthetic demo data)" width="820">
+  <img src="https://raw.githubusercontent.com/Xipher-Labs/yamazumi/main/docs/assets/reports.png" alt="Delivery report: cost per delivered change, spend by day, yield, intensity, latency and overhead (synthetic demo data)" width="820">
 </p>
 
 ---
@@ -44,15 +44,16 @@ machine. [agentsview](https://github.com/kenn-io/agentsview) is optional and rec
 it adds 50+ agents.
 
 ```bash
-git clone https://github.com/Xipher-Labs/yamazumi && cd yamazumi
+npm install -g yamazumi            # or run any command with: npx yamazumi <command>
 
-node src/cli.ts collect   --repo owner/name   # agent usage, OTel, GitHub PRs, CI runs, billing
-node src/cli.ts attribute --repo owner/name   # charge calls to pull requests
-node src/cli.ts report    --repo owner/name --out report.md
-node src/cli.ts ui        --repo owner/name   # web report on http://127.0.0.1:8788
+yamazumi collect   --repo owner/name   # agent usage, OTel, GitHub PRs, CI runs, billing
+yamazumi attribute --repo owner/name   # charge calls to pull requests
+yamazumi report    --repo owner/name --out report.md
+yamazumi ui        --repo owner/name   # web report on http://127.0.0.1:8788
 ```
 
-No `npm install`: Yamazumi uses Node's built-in TypeScript support and `node:sqlite`.
+The package has no dependencies. From a clone, `node src/cli.ts <command>` runs the
+TypeScript sources directly (Node's built-in type stripping and `node:sqlite`).
 Everything stays on your machine. Agent transcripts and the database never leave it.
 
 ## Teams
@@ -64,7 +65,7 @@ team's reports.
 ```bash
 docker compose -f deploy/docker-compose.yml --profile team up -d yamazumi-hub
 docker exec yamazumi-yamazumi-hub-1 node src/cli.ts hub add-member alice   # prints a token once
-node src/cli.ts agent install --hub https://hub.example.com --token yz_... --repo owner/name   # on each machine
+yamazumi agent install --hub https://hub.example.com --token yz_... --repo owner/name   # on each machine
 ```
 
 Open `/app` on the hub and sign in with any user name and your member token as the password.

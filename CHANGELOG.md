@@ -3,9 +3,9 @@
 All notable changes to this project are documented here. Metric definition changes are
 always called out, because they change the numbers.
 
-## Unreleased (v0)
+## 0.1.0 — 2026-12-20
 
-First public version.
+First public version, published to npm as `yamazumi`.
 
 - Collection:
   - agentsview (50+ agents);

@@ -170,7 +170,8 @@ export function serveHub(db: DatabaseSync, membersPath: string, host: string, po
           res.writeHead(401, { "www-authenticate": 'Basic realm="yamazumi", charset="UTF-8"', "content-type": "text/plain" });
           return res.end("Sign in with any user name and your member token as the password.\n");
         }
-        const rows = changes?.() ?? [];
+        let rows: ChangeRow[] = [];
+        try { rows = changes?.() ?? []; } catch (e) { console.error("[hub]", (e as Error).message); }
         if (req.url === "/v1/changes") return send(200, { rows });
         res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
         return res.end(rows.length ? withSource(page, rows, new Date().toISOString().slice(0, 10)) : page);

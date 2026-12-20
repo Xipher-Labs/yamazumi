@@ -13,12 +13,18 @@
 import type { DatabaseSync } from "node:sqlite";
 import { loadPricer } from "./pricing.ts";
 
+export class NoAttributionError extends Error {
+  constructor() { super("No attribution yet. Run `yamazumi collect --repo owner/name` and `yamazumi attribute --repo owner/name` first."); }
+}
+
 export type ChangeRow = { id: string; date: string; repo: string; direct_usd: number; coordination_usd: number; tokens: number; minutes: number; status: "kept" | "discarded" | "pending" };
 
 const REVERT = /^Revert\b/i;
 const PR_REF = /#(\d+)/g;
 
 export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; asOf?: string } = {}): ChangeRow[] {
+  const missing = ["call_attr", "coord_alloc"].filter((t) => !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t));
+  if (missing.length) throw new NoAttributionError();
   const price = loadPricer(pricesPath);
   const windowDays = opts.windowDays ?? 30;
   const asOf = opts.asOf ?? new Date().toISOString();

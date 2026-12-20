@@ -27,7 +27,9 @@ export function serveLocalUi(rows: () => ChangeRow[], host: string, port: number
     if (req.method !== "GET") { res.writeHead(405).end(); return; }
     if (req.url === "/" || req.url === "/app") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      res.end(withSource(page, rows(), new Date().toISOString().slice(0, 10)));
+      let data: ChangeRow[] = [];
+      try { data = rows(); } catch (e) { console.error(`[ui] ${(e as Error).message} Showing the demo.`); }
+      res.end(data.length ? withSource(page, data, new Date().toISOString().slice(0, 10)) : page);
       return;
     }
     res.writeHead(404).end();

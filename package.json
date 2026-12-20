@@ -1,7 +1,6 @@
 {
   "name": "yamazumi",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.1.0",
   "type": "module",
   "description": "Measure what agentic software delivery costs, per change that ships and stays.",
   "license": "MIT",
@@ -9,7 +8,7 @@
     "node": ">=22.18"
   },
   "bin": {
-    "yamazumi": "src/cli.ts"
+    "yamazumi": "dist/cli.js"
   },
   "homepage": "https://github.com/Xipher-Labs/yamazumi",
   "repository": {
@@ -28,7 +27,25 @@
     "ci"
   ],
   "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs",
     "test": "node --test test/*.test.ts && cd web && node build.cjs && node test-ui.cjs",
     "start": "node src/cli.ts"
+  },
+  "files": [
+    "dist",
+    "config/prices.json",
+    "config/ci-fleet.example.json",
+    "web/Yamazumi.html",
+    "deploy/sql",
+    "deploy/docker-compose.yml",
+    "deploy/otel-collector.yaml",
+    "deploy/.env.example",
+    "deploy/grafana",
+    "NOTICE"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": false
   }
 }

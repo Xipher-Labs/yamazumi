@@ -65,6 +65,12 @@ const { values, positionals } = parseArgs({
   },
 });
 
+// Expected problems (missing setup, bad input) print one line; bugs keep their stack trace.
+process.on("uncaughtException", (e: any) => {
+  if (e?.name === "Error" && /^(No attribution yet|usage:|--repo|not merged yet|cut )/.test(e.message)) { console.error(e.message); process.exit(1); }
+  throw e;
+});
+
 const cmd = positionals[0];
 const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
