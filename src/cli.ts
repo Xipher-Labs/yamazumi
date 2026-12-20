@@ -365,7 +365,7 @@ if (up) {
 }
 if (cmd === "explain") {
   if (!values.pr) throw new Error("usage: yamazumi explain --repo owner/name --pr <number>");
-  console.log(explainMarkdown(explainChange(db, repo, Number(values.pr), values.prices!)));
+  console.log(explainMarkdown(explainChange(db, repo, Number(values.pr), values.prices!, ciCfg)));
 }
 if (cmd === "ui") {
   serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));

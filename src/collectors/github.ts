@@ -4,10 +4,10 @@ import { execFileSync } from "node:child_process";
 
 const QUERY = `query($owner:String!,$name:String!,$cursor:String){
   repository(owner:$owner,name:$name){
-    pullRequests(first:50, after:$cursor, orderBy:{field:CREATED_AT,direction:DESC}){
+    pullRequests(first:50, after:$cursor, orderBy:{field:UPDATED_AT,direction:DESC}){
       pageInfo{hasNextPage endCursor}
       nodes{
-        number title state isDraft createdAt mergedAt closedAt headRefName baseRefName
+        number title state isDraft createdAt updatedAt mergedAt closedAt headRefName baseRefName
         additions deletions changedFiles author{login} body
         labels(first:20){nodes{name}}
         reviews{totalCount} comments{totalCount}
@@ -64,13 +64,21 @@ export async function collectGithub(db: DatabaseSync, repo: string, since: strin
   const delTr = db.prepare("DELETE FROM pr_session_trailers WHERE repo = ? AND number = ?");
   const upTr = db.prepare("INSERT OR IGNORE INTO pr_session_trailers(repo, number, tool, session_id) VALUES (?,?,?,?)");
   const upEv = db.prepare("INSERT OR IGNORE INTO pr_events(repo,number,kind,at,detail) VALUES (?,?,?,?,?)");
+  // Incremental: pull requests are read newest-updated first, down to the last sync (minus an
+  // hour of overlap) or `since`, whichever is later. A PR created long ago but merged today is
+  // refreshed too.
+  db.exec("CREATE TABLE IF NOT EXISTS sync_state (repo TEXT NOT NULL, source TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY (repo, source))");
+  const last = (db.prepare("SELECT at FROM sync_state WHERE repo=? AND source='github-prs'").get(repo) as any)?.at as string | undefined;
+  const overlap = last ? new Date(Date.parse(last) - 36e5).toISOString() : "";
+  const cutoff = overlap > since ? overlap : since;
+  const startedAt = new Date().toISOString();
   let cursor: string | null = null, total = 0;
   for (;;) {
     const page = (await graphql({ owner, name, cursor }, log)).data.repository.pullRequests;
     let older = false;
     db.exec("BEGIN");
     for (const pr of page.nodes) {
-      if (pr.createdAt < since) { older = true; continue; }
+      if (pr.updatedAt < cutoff) { older = true; break; }
       const body: string = pr.body ?? "";
       const tier = body.match(/Review tier:\s*\**\s*([DNS])\b/i)?.[1]?.toUpperCase() ?? null;
       const executor = body.match(/Executor:\s*\**\s*([A-Za-z][\w.-]{0,40})/)?.[1] ?? null;
@@ -98,5 +106,6 @@ export async function collectGithub(db: DatabaseSync, repo: string, since: strin
     if (older || !page.pageInfo.hasNextPage) break;
     cursor = page.pageInfo.endCursor;
   }
-  log(`[github] ${total} PRs since ${since}`);
+  db.prepare("INSERT OR REPLACE INTO sync_state (repo, source, at) VALUES (?, 'github-prs', ?)").run(repo, startedAt);
+  log(`[github] ${total} PRs updated since ${cutoff.slice(0, 16)}`);
 }

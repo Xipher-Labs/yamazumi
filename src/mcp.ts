@@ -89,7 +89,7 @@ const TOOLS: Tool[] = [
     name: "explain_change", title: "Explain a change's cost",
     description: "Why one pull request cost what it cost: direct vs coordination, the sessions that paid for it, token mix (cache reads/writes, output) and drivers such as long contexts, review rounds, queue re-entries, size or time open.",
     inputSchema: { type: "object", properties: { ...repoProp, pr: { type: "number", description: "Pull request number" } }, required: ["pr"] },
-    run: (a, c) => { const e = explainChange(c.db, repoOf(a, c), Number(a.pr), c.prices); return { data: e, text: explainMarkdown(e) }; },
+    run: (a, c) => { const e = explainChange(c.db, repoOf(a, c), Number(a.pr), c.prices, { periods: c.fleet, classes: c.classes }); return { data: e, text: explainMarkdown(e) }; },
   },
   {
     name: "attribution_checks", title: "Attribution checks",

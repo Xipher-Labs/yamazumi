@@ -4,13 +4,15 @@
 import type { DatabaseSync } from "node:sqlite";
 import { loadPricer, type Usage } from "./pricing.ts";
 import type { ChangeDetail } from "./breakdown.ts";
+import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import type { FleetPeriod } from "./report.ts";
 
 export type SessionShare = { tool: string; session: string; role: string; via: "direct" | "coordination"; usd: number; calls: number; hours: number; avgContextK: number; model: string };
 export type Explanation = {
   number: number; title: string; tier: string | null; priority: string | null; area: string | null; status: string;
   directUsd: number; coordinationUsd: number; tokens: { input: number; cacheRead: number; cacheWrite: number; output: number };
   sessions: SessionShare[]; lines: number; hoursOpen: number | null; reviewRounds: number; queueEntries: number; ciRuns: number; ciFailed: number;
-  queueFailedChecks: number; failingWorkflow: string | null; drivers: string[];
+  queueFailedChecks: number; failingWorkflow: string | null; ciUsd: number | null; drivers: string[];
 };
 
 const usdParts = (p: ReturnType<typeof loadPricer>, u: Usage) => ({
@@ -20,7 +22,7 @@ const usdParts = (p: ReturnType<typeof loadPricer>, u: Usage) => ({
   output: p({ ...u, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }) ?? 0,
 });
 
-export function explainChange(db: DatabaseSync, repo: string, number: number, pricesPath: string): Explanation {
+export function explainChange(db: DatabaseSync, repo: string, number: number, pricesPath: string, ciCfg: { periods?: FleetPeriod[]; classes?: RunnerClass[] } = {}): Explanation {
   const price = loadPricer(pricesPath);
   const pr = db.prepare("SELECT * FROM prs WHERE repo=? AND number=?").get(repo, number) as any;
   if (!pr) throw new Error(`usage: PR #${number} is not in the ledger; run collect:github first`);
@@ -60,6 +62,14 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   const ciRuns = ci.n as number, ciFailed = ci.failed as number;
   const failingWorkflow = (db.prepare(`SELECT workflow, count(*) n FROM ci_runs WHERE repo=? AND pr_number=? AND conclusion='failure' GROUP BY 1 ORDER BY 2 DESC LIMIT 1`).get(repo, number) as any)?.workflow ?? null;
   const queueFailedChecks = (db.prepare(`SELECT count(*) n FROM pr_events WHERE repo=? AND number=? AND kind='RemovedFromMergeQueueEvent' AND lower(detail) IN ('failed_checks','checks_timed_out')`).get(repo, number) as any).n as number;
+  // CI cost of this PR's runs: each run at its workflow's average cost that week (ci-cost.ts).
+  const prRuns = db.prepare("SELECT workflow, substr(created_at, 1, 10) d FROM ci_runs WHERE repo=? AND pr_number=? AND status='completed'").all(repo, number) as any[];
+  let ciUsd: number | null = null;
+  if (prRuns.length) {
+    const days = prRuns.map((r) => r.d).sort();
+    const model = ciCost(db, repo, days[0], new Date(Date.parse(days[days.length - 1]) + 864e5).toISOString().slice(0, 10), ciCfg);
+    ciUsd = prRuns.reduce((a, r) => a + model.perRunUsd(r.workflow, r.d), 0);
+  }
   const end = pr.merged_at ?? pr.closed_at;
   const hoursOpen = end ? (Date.parse(end) - Date.parse(pr.created_at)) / 36e5 : null;
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
@@ -85,7 +95,7 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   return {
     number, title: pr.title ?? "", tier: pr.review_tier ?? null, priority: labels.find((l) => /^P[0-3]$/.test(l)) ?? null,
     area: labels.find((l) => l.startsWith("area:"))?.slice(5) ?? null, status: pr.merged_at ? "merged" : pr.closed_at ? "closed" : "open",
-    directUsd, coordinationUsd, tokens, sessions, lines, hoursOpen, reviewRounds: pr.codex_rounds ?? 0, queueEntries, ciRuns, ciFailed, queueFailedChecks, failingWorkflow, drivers,
+    directUsd, coordinationUsd, tokens, sessions, lines, hoursOpen, reviewRounds: pr.codex_rounds ?? 0, queueEntries, ciRuns, ciFailed, queueFailedChecks, failingWorkflow, ciUsd, drivers,
   };
 }
 
@@ -96,7 +106,7 @@ export function explainMarkdown(e: Explanation): string {
   const t = e.tokens;
   return [`# #${e.number} · ${e.title}`, "",
     `${e.status} · tier ${e.tier ?? "–"} · ${e.priority ?? "no priority"} · area ${e.area ?? "–"} · ${e.lines.toLocaleString("en-US")} lines · open ${e.hoursOpen == null ? "–" : Math.round(e.hoursOpen) + " h"} · ${e.reviewRounds} review rounds · ${e.queueEntries} queue entries · ${e.ciRuns} CI runs (${e.ciFailed} failed)`, "",
-    `**${money(total)}** = direct ${money(e.directUsd)} + coordination ${money(e.coordinationUsd)}`, "",
+    `**${money(total)}** of agent work = direct ${money(e.directUsd)} + coordination ${money(e.coordinationUsd)}${e.ciUsd != null ? ` · CI ${money(e.ciUsd)} · **${money(total + e.ciUsd)} in total**` : ""}`, "",
     `By token type: input ${money(t.input)} · cache reads ${money(t.cacheRead)} · cache writes ${money(t.cacheWrite)} · output ${money(t.output)}`, "",
     "## Why", "", ...e.drivers.map((d) => `- ${d}`), "",
     "## Sessions that paid for it", "",

@@ -183,10 +183,10 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
 
   if (changes.length) {
     const top = [...changes].filter((c) => c.status !== "discarded").sort((a, b) => b.agent_usd - a.agent_usd).slice(0, 8);
-    const why = top.map((c) => { try { return explainChange(db, repo, c.number, o.prices); } catch { return null; } });
-    page("Outliers", "The most expensive merged changes, and why", `<table class="out"><tr><th>Change</th><th>What it was</th><th>Rigor</th><th class="r">Agent USD</th><th>Why it cost more</th></tr>
+    const why = top.map((c) => { try { return explainChange(db, repo, c.number, o.prices, { periods: o.fleet, classes: o.classes }); } catch { return null; } });
+    page("Outliers", "The most expensive merged changes, and why", `<table class="out"><tr><th>Change</th><th>What it was</th><th>Rigor</th><th class="r">Agent USD</th><th class="r">CI USD</th><th>Why it cost more</th></tr>
       ${top.map((c, i) => { const e = why[i]; return `<tr><td>#${c.number}</td><td>${esc((e?.title ?? "").replace(/^\[[A-Z]+\]\s*-[A-Z-]+-\s*/, "").slice(0, 70))}</td>
-        <td>${esc([c.tier ? "Tier " + c.tier : "", e?.priority ?? "", e?.area ?? ""].filter(Boolean).join(" · "))}</td><td class="r">${usd(c.agent_usd)}</td>
+        <td>${esc([c.tier ? "Tier " + c.tier : "", e?.priority ?? "", e?.area ?? ""].filter(Boolean).join(" · "))}</td><td class="r">${usd(c.agent_usd)}</td><td class="r">${e?.ciUsd != null ? usd(e.ciUsd, 2) : "–"}</td>
         <td>${esc((e?.drivers ?? []).map((d) => d.replace(/:.*$/, "").replace(/\.$/, "")).join("; "))}</td></tr>`; }).join("")}</table>
       <p class="lead" style="margin-top:4mm">Coordination is the share of orchestrating and coordinating sessions allocated to the change by how much attention they gave it. Run <i>yamazumi explain --pr N</i> for the sessions and token mix behind each row.</p>`);
   }
