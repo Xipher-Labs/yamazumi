@@ -9,6 +9,7 @@ import { outcomes, type Outcomes, sumOf } from "./outcomes.ts";
 import { changeDetails, dimension, type ChangeDetail, type Teams } from "./breakdown.ts";
 import { explainChange, weeklyPercentiles, weeklyCiFailure } from "./explain.ts";
 import { runChecks } from "./checks.ts";
+import { queueHealth } from "./queue.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, type RunnerClass } from "./ci-cost.ts";
 
@@ -195,7 +196,8 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       { label: "Merged", v: qr.merged ?? 0, c: INK }, { label: "Removed by hand", v: qr.manual ?? 0, c: VER },
       { label: "Failed checks", v: (qr.failed_checks ?? 0), c: INK2 }, { label: "Merge conflict", v: qr.merge_conflict ?? 0, c: INK2 }, { label: "Checks timed out", v: qr.checks_timed_out ?? 0, c: INK2 },
     ].filter((x) => x.v), n0)}<p class="lead">How ${n0(adds)} queue entries ended.</p></div>
-    <div class="col">${table(["Week", "Entries", "Merged", "By hand", "Failed", "Yield"], qWeeks.map((w) => [short(w.w), n0(w.adds), n0(w.merged), n0(w.manual), n0(w.failed), w.adds ? (w.merged / w.adds).toFixed(2) : "–"]), [1, 2, 3, 4, 5])}</div></div>`);
+    <div class="col">${table(["Week", "Entries", "Merged", "By hand", "Failed", "Yield"], qWeeks.map((w) => [short(w.w), n0(w.adds), n0(w.merged), n0(w.manual), n0(w.failed), w.adds ? (w.merged / w.adds).toFixed(2) : "–"]), [1, 2, 3, 4, 5])}
+    ${(() => { const h = queueHealth(db, repo, o.from, o.to); return h.groups ? `<div class="kpis flat" style="margin-top:6mm">${kpi("Groups built per merge", h.groupsPerMerge?.toFixed(1) ?? "–", `${n0(h.groups)} merge groups`)}${kpi("Groups restarted", pct(h.cancelledShare ?? 0, 1), "had a cancelled run")}${kpi("Green group", h.greenP50 != null ? h.greenP50.toFixed(0) + " min" : "–", h.greenP90 != null ? "P90 " + h.greenP90.toFixed(0) + " min" : "")}</div>` : ""; })()}</div></div>`);
 
   if (ciTot) page("CI", "Runner time by outcome", `<div class="row"><div class="col">${hbar(Object.entries(ciB).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })), (v) => n0(v) + " h")}
      <p class="lead">Runner hours estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
