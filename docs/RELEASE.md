@@ -67,7 +67,7 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
     delivery, 50% yield, 40,000 tokens and 30 min median.
   - The October 2026 demo gives 143 produced, 116 kept, USD 806.01 total and USD 6.95 per
     delivery.
-- Exclusions: the `out/` directory, Licitar data, private configuration and credentials
+- Exclusions: the `out/` directory, data from any real repository, private configuration and credentials
   never enter public artifacts.
 
 ## Phases

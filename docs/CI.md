@@ -43,7 +43,7 @@ runner counts as self-hosted when its job carries the `self-hosted` label.
 ## When a self-hosted fleet is saturated
 
 Busy runners ÷ registered runners understates saturation when runner processes share a
-host. Better signals, from the Licitar case:
+host. Better signals, from the reference codebase:
 
 - runner wait P90 above 5 minutes for two days or more;
 - typical jobs running 1.4× slower than their uncontended baseline;

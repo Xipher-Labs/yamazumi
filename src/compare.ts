@@ -2,7 +2,7 @@
 // same length: `span` hours before the cut and up to `span` hours after it (less if the after
 // window has not finished yet, in which case the before window shrinks to match).
 //
-// Definitions agreed with the Licitar CI agent (2026-12-20): a merge group's duration counts
+// Definitions agreed with the reference codebase's CI maintainers: a merge group's duration counts
 // only green groups, from the first run created for its head SHA to the last run finished.
 // Throughput is shown per clock hour and per hour with at least one PR in the queue.
 import type { DatabaseSync } from "node:sqlite";

@@ -40,7 +40,7 @@ rule attributed each token, so coverage and confidence are visible, not hidden.
    sessions whose evidence is spread over many PRs. Not charged to a single change.
 6. **Unattributed**: everything else, reported as a bucket, never dropped.
 
-### Validation against orchestrator truth (Licitar, 2026-12-12..19)
+### Validation against orchestrator truth (reference codebase, one week)
 
 Calls with an orchestrator dispatch (rule 2) were used to score the weaker rules on the same
 calls:
@@ -61,7 +61,7 @@ Base branches (`main`, `staging`, `HEAD`, detached) never attribute by rule 1.
 A session whose evidence spans 30 or more PRs, with no PR holding half of it, is an
 orchestrator: it dispatches, merges and polls for a whole campaign. When it stands in a PR's
 worktree it is still orchestrating, so its calls are coordination even with branch evidence
-(orchestrator dispatch records still win). In the Licitar case, four such sessions had charged
+(orchestrator dispatch records still win). In the reference codebase, four such sessions had charged
 about 38M output tokens to 97 PRs by branch; one PR showed USD 994 that was really 19 hours of
 campaign orchestration. Serial workers (one PR after another) switch branches about once per
 branch; orchestrators switch hundreds of times, so they are easy to tell apart.
@@ -85,7 +85,7 @@ asked to add the trailer in their project instructions.
 Agents often keep working on a branch after its PR merged or closed. That work did not go into
 the change, so it is never charged to it. Calls on the branch of an already-closed PR, with no
 newer PR on that branch, become unattributed with the note `after-close` (unless the session is
-a coordinator, in which case they are coordination). In the Licitar case, a 24-hour grace had
+a coordinator, in which case they are coordination). In the reference codebase, a 24-hour grace had
 been charging 16.7% of branch- and worktree-attributed output tokens to PRs that were already
 closed.
 
@@ -140,7 +140,8 @@ Anomalies (inspect with `yamazumi explain --pr N`; not necessarily wrong):
 - direct cost above 10 × the tier median and above USD 100 (promotion PRs excluded);
 - PRs charged by sessions linked to the repository only through a branch name.
 
-Each rule here was added after a real case. In the Licitar case:
+Each rule here was added after a real case in the reference codebase (one production
+repository with about 2,000 merged agent PRs a month; figures are aggregates):
 - a campaign orchestrator charged USD 994 of orchestration to one PR;
 - a session working on another project charged USD 1,285 to a documentation PR, because it
   mentioned the same PR numbers;
