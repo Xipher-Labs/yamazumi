@@ -9,6 +9,7 @@ import { collectCodex } from "./collectors/codex.ts";
 import { collectGithub } from "./collectors/github.ts";
 import { collectOrca } from "./collectors/orca.ts";
 import { collectOtel } from "./collectors/otel.ts";
+import { collectAgentsview } from "./collectors/agentsview.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
@@ -32,6 +33,8 @@ const { values, positionals } = parseArgs({
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
     "devlake-env": { type: "string", default: new URL("../deploy/.env", import.meta.url).pathname },
+    collector: { type: "string", default: "native" }, // native (Yamazumi parsers) | agentsview
+    "agentsview-db": { type: "string", default: join(homedir(), ".agentsview/sessions.db") },
     "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
@@ -42,7 +45,10 @@ const db = openDb(values.db!);
 const repo = values.repo;
 if (!repo) throw new Error("--repo owner/name is required");
 
-if (cmd === "collect" || cmd === "collect:local") {
+if (cmd === "collect:agentsview" || (cmd === "collect" && values.collector === "agentsview")) {
+  collectAgentsview(db, values["agentsview-db"]!, repo);
+}
+if (cmd === "collect:local" || (cmd === "collect" && values.collector === "native")) {
   const claudeRoots = values["claude-root"] ?? [join(homedir(), ".claude/projects")];
   const codexRoots = values["codex-root"] ?? [join(homedir(), ".codex/sessions")];
   const [k, nShards] = values.shard!.split("/").map(Number);
@@ -73,4 +79,4 @@ if (cmd === "attribute" || cmd === "report") {
 if (cmd === "export:devlake") {
   await exportDevlake(db, repo, values.prices!, values["devlake-env"]!);
 }
-if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:otel|collect:orca|collect:github|attribute|report|export:devlake> --repo owner/name");
+if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:agentsview|collect:otel|collect:orca|collect:github|attribute|report|export:devlake> --repo owner/name");
