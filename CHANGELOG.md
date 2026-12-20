@@ -11,7 +11,10 @@ always called out, because they change the numbers.
 - Agent skill in `integrations/skills/yamazumi`.
 - `export:dataroom`: report, metrics.json, changes.csv, checks.json, METHODOLOGY.md and a
   SHA-256 MANIFEST.json.
-- `yamazumi demo`: deterministic synthetic ledger (another-boring-company/checkout) for trying everything.
+- `yamazumi demo`: deterministic synthetic ledger (another-boring-company/checkout) for trying
+  everything, with a week-long CI incident (a flaky E2E test).
+- `explain` and the report name CI causes: failed runs, re-runs and merge-queue ejections by
+  failing checks; the weekly trend shades CI-incident weeks and shows the failed-run share.
 
 ## 0.1.0 — 2026-12-20
 
