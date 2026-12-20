@@ -97,3 +97,40 @@ SELECT r.week, count(*) AS runs,
          / nullif((SELECT sum(runner_h) FROM j WHERE j.week = r.week), 0) AS failed_runner_time_share,
        (SELECT avg(queue_min > 5) FROM j WHERE j.week = r.week AND j.hosted = 0) AS self_hosted_queue_over_5min_share
 FROM r JOIN s ON s.week = r.week GROUP BY r.week;
+
+-- Production changes for a staging -> main flow without deployment records.
+-- A promotion is a merged PR into the default branch from `staging` or a pinned `release/*`
+-- head; a hotfix is a merged PR into it from `hotfix/*`. A staging PR reaches production
+-- with the first promotion that contains it: merged into staging before the promotion
+-- merged (head `staging`) or before it was opened (pinned `release/*` heads).
+CREATE OR REPLACE VIEW yz_prod_change AS
+SELECT pr.id, pr.pull_request_key AS number, pr.merged_date AS deployed_at,
+       CASE WHEN pr.head_ref LIKE 'hotfix/%' THEN 'hotfix' ELSE 'promotion' END AS kind,
+       CASE WHEN pr.head_ref LIKE 'release/%' THEN pr.created_date ELSE pr.merged_date END AS cutoff
+FROM pull_requests pr
+WHERE pr.base_ref = 'main' AND pr.merged_date IS NOT NULL
+  AND (pr.head_ref = 'staging' OR pr.head_ref LIKE 'release/%' OR pr.head_ref LIKE 'hotfix/%');
+
+CREATE OR REPLACE VIEW yz_pr_to_prod AS
+SELECT p.pull_request_key AS number, p.created_date, p.merged_date AS staging_merged_at,
+       (SELECT min(c.deployed_at) FROM yz_prod_change c
+         WHERE c.kind = 'promotion' AND c.cutoff >= p.merged_date) AS prod_at
+FROM pull_requests p
+WHERE p.base_ref = 'staging' AND p.merged_date IS NOT NULL;
+
+-- DORA-style weekly view: production deploys, hotfix share, and lead time to production.
+CREATE OR REPLACE VIEW yz_dora_week AS
+SELECT w.week,
+       (SELECT count(*) FROM yz_prod_change c WHERE c.kind = 'promotion'
+          AND DATE_SUB(DATE(c.deployed_at), INTERVAL WEEKDAY(c.deployed_at) DAY) = w.week) AS promotions,
+       (SELECT count(*) FROM yz_prod_change c WHERE c.kind = 'hotfix'
+          AND DATE_SUB(DATE(c.deployed_at), INTERVAL WEEKDAY(c.deployed_at) DAY) = w.week) AS hotfixes,
+       w.staging_merges, w.reached_prod,
+       w.avg_staging_to_prod_days, w.avg_open_to_prod_days
+FROM (
+  SELECT DATE_SUB(DATE(staging_merged_at), INTERVAL WEEKDAY(staging_merged_at) DAY) AS week,
+         count(*) AS staging_merges, sum(prod_at IS NOT NULL) AS reached_prod,
+         avg(TIMESTAMPDIFF(MINUTE, staging_merged_at, prod_at)) / 1440 AS avg_staging_to_prod_days,
+         avg(TIMESTAMPDIFF(MINUTE, created_date, prod_at)) / 1440 AS avg_open_to_prod_days
+  FROM yz_pr_to_prod GROUP BY 1
+) w;

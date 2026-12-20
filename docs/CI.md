@@ -47,3 +47,20 @@ node src/cli.ts collect:billing --repo owner/name
 node src/cli.ts report --repo owner/name --from 2026-11-20 --to 2026-12-21 --ci-fleet-usd-month 400
 node src/cli.ts export:devlake --repo owner/name
 ```
+
+## Delivery to production (DORA without deployment records)
+
+Many repositories never publish GitHub deployments; production moves when a PR lands on
+the default branch. For a `staging → main` flow, the views in
+`deploy/sql/yamazumi-views.sql` derive DORA-style numbers from pull requests:
+
+| View | What it holds |
+|---|---|
+| `yz_prod_change` | Each production change: a promotion (head `staging` or a pinned `release/*`) or a hotfix (head `hotfix/*`) |
+| `yz_pr_to_prod` | For each PR merged into staging, the first promotion that contains it |
+| `yz_dora_week` | Promotions, hotfixes, staging merges, and average days from staging merge and from PR open to production |
+
+A staging PR counts as contained in a promotion when it merged before the promotion
+merged (head `staging`) or before the promotion was opened (pinned `release/*`). A hotfix
+is not assumed to be a failure fix. The hotfix share is shown as-is, not as a change
+failure rate.

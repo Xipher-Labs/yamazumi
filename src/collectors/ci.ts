@@ -24,12 +24,13 @@ async function rest(path: string, reserve: number): Promise<any> {
       if (token) {
         const res = await fetch(`https://api.github.com/${path}`, {
           headers: { authorization: `bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "yamazumi" },
+          signal: AbortSignal.timeout(60_000),
         });
         remaining = Number(res.headers.get("x-ratelimit-remaining") ?? remaining);
         if (!res.ok) throw new Error(`GitHub ${res.status} ${path}: ${(await res.text()).slice(0, 200)}`);
         return await res.json();
       }
-      const out = execFileSync("gh", ["api", "-i", path], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+      const out = execFileSync("gh", ["api", "-i", path], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: 60_000 });
       const split = out.indexOf("\r\n\r\n") >= 0 ? out.indexOf("\r\n\r\n") : out.indexOf("\n\n");
       const m = /x-ratelimit-remaining:\s*(\d+)/i.exec(out.slice(0, split));
       if (m) remaining = Number(m[1]);
