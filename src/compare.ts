@@ -1,6 +1,10 @@
 // Before/after comparison around a cut (a policy or CI change landing). Both windows have the
 // same length: `span` hours before the cut and up to `span` hours after it (less if the after
 // window has not finished yet, in which case the before window shrinks to match).
+//
+// Definitions agreed with the Licitar CI agent (2026-12-20): a merge group's duration counts
+// only green groups, from the first run created for its head SHA to the last run finished.
+// Throughput is shown per clock hour and per hour with at least one PR in the queue.
 import type { DatabaseSync } from "node:sqlite";
 
 const fmt = (x: number | null | undefined, d = 1) =>
@@ -14,6 +18,25 @@ function quantile(xs: number[], q: number): number {
 }
 
 type Window = { from: string; to: string; hours: number };
+
+/** Hours inside the window with at least one PR in the merge queue (union of queue stints). */
+function activeQueueHours(db: DatabaseSync, repo: string, w: Window): number {
+  const stints = db.prepare(`WITH a AS (SELECT number, at, ROW_NUMBER() OVER (PARTITION BY number ORDER BY at) k
+        FROM pr_events WHERE repo=? AND kind='AddedToMergeQueueEvent'),
+      r AS (SELECT number, at, ROW_NUMBER() OVER (PARTITION BY number ORDER BY at) k
+        FROM pr_events WHERE repo=? AND kind='RemovedFromMergeQueueEvent')
+    SELECT a.at s, coalesce(r.at, ?) e FROM a LEFT JOIN r ON r.number = a.number AND r.k = a.k
+    WHERE a.at < ? AND coalesce(r.at, ?) > ? ORDER BY a.at`).all(repo, repo, w.to, w.to, w.to, w.from) as { s: string; e: string }[];
+  const lo = Date.parse(w.from), hi = Date.parse(w.to);
+  let total = 0, curS = -1, curE = -1;
+  for (const { s, e } of stints) {
+    const a = Math.max(lo, Date.parse(s)), b = Math.min(hi, Date.parse(e));
+    if (b <= a) continue;
+    if (a > curE) { if (curE > curS) total += curE - curS; curS = a; curE = b; } else curE = Math.max(curE, b);
+  }
+  if (curE > curS) total += curE - curS;
+  return total / 3600e3;
+}
 
 function metrics(db: DatabaseSync, repo: string, w: Window, base: string) {
   const one = (sql: string, ...p: any[]) => db.prepare(sql).get(...p) as any;
@@ -46,12 +69,20 @@ function metrics(db: DatabaseSync, repo: string, w: Window, base: string) {
     groupCancelled: groups.length ? groups.filter((g) => /cancelled/.test(g.conclusion_set ?? "")).length / groups.length : NaN,
     p50: quantile(ok.map((g) => g.minutes), 0.5),
     p90: quantile(ok.map((g) => g.minutes), 0.9),
-    merged, perHour: merged / w.hours,
+    merged, perHour: merged / w.hours, activeH: activeQueueHours(db, repo, w),
     adds: q.adds ?? 0, yield: q.adds ? (q.merged_out ?? 0) / q.adds : NaN, manual: q.manual ?? 0,
     waitP90: quantile(waits, 0.9), waitOver5: waits.length ? waits.filter((x) => x > 5).length / waits.length : NaN,
     runnerH: runner.h * scale, cancelledH: (runner.h_cancelled ?? 0) * scale,
     runnerHPerPr: merged ? (runner.h * scale) / merged : NaN, sampled: runner.sampled,
   };
+}
+
+/** The cut after a set of PRs: the latest merge among them. Fails while any is unmerged. */
+export function cutAfterPrs(db: DatabaseSync, repo: string, numbers: number[]): string {
+  const rows = numbers.map((n) => ({ n, at: (db.prepare("SELECT merged_at FROM prs WHERE repo=? AND number=?").get(repo, n) as any)?.merged_at as string | undefined }));
+  const open = rows.filter((r) => !r.at).map((r) => `#${r.n}`);
+  if (open.length) throw new Error(`not merged yet (or not collected): ${open.join(", ")}`);
+  return rows.map((r) => r.at!).sort().at(-1)!;
 }
 
 export function compare(db: DatabaseSync, repo: string, cut: string, spanHours: number, base = "staging"): string {
@@ -70,7 +101,9 @@ export function compare(db: DatabaseSync, repo: string, cut: string, spanHours: 
     ["Groups with a failed run", pct(b.groupFailed), pct(a.groupFailed)],
     ["Groups with a cancelled run", pct(b.groupCancelled), pct(a.groupCancelled)],
     [`PRs merged into ${base}`, fmt(b.merged, 0), fmt(a.merged, 0)],
-    ["PRs merged per hour", fmt(b.perHour, 2), fmt(a.perHour, 2)],
+    ["PRs merged per clock hour", fmt(b.perHour, 2), fmt(a.perHour, 2)],
+    ["Hours with the queue active", fmt(b.activeH), fmt(a.activeH)],
+    ["PRs merged per active-queue hour", fmt(b.merged / b.activeH, 2), fmt(a.merged / a.activeH, 2)],
     ["Queue entries", fmt(b.adds, 0), fmt(a.adds, 0)],
     ["Queue yield (merged ÷ entries)", fmt(b.yield, 2), fmt(a.yield, 2)],
     ["Manual removals", fmt(b.manual, 0), fmt(a.manual, 0)],

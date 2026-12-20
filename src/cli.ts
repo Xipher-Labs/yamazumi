@@ -14,7 +14,7 @@ import { collectBilling, collectCi } from "./collectors/ci.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
-import { compare } from "./compare.ts";
+import { compare, cutAfterPrs } from "./compare.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { platform } from "node:os";
@@ -52,6 +52,7 @@ const { values, positionals } = parseArgs({
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
     "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
     cut: { type: "string" },                            // compare: ISO time of the change
+    "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
     "span-hours": { type: "string", default: "24" },    // compare: window length on each side
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
@@ -179,8 +180,9 @@ if (cmd === "attribute" || cmd === "report") {
   }
 }
 if (cmd === "compare") {
-  if (!values.cut) throw new Error("usage: yamazumi compare --repo owner/name --cut 2026-12-20T10:15:00Z [--span-hours 24]");
-  console.log(compare(db, repo, values.cut, Number(values["span-hours"])));
+  const cut = values.cut ?? (values["cut-after-prs"] ? cutAfterPrs(db, repo, values["cut-after-prs"].split(",").map(Number)) : undefined);
+  if (!cut) throw new Error("usage: yamazumi compare --repo owner/name (--cut 2026-12-20T10:15:00Z | --cut-after-prs 1,2,3) [--span-hours 24]");
+  console.log(compare(db, repo, cut, Number(values["span-hours"])));
 }
 if (cmd === "export:devlake") {
   await exportDevlake(db, repo, values.prices!, values["devlake-env"]!);

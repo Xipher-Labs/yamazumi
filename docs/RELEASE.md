@@ -79,12 +79,11 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
 | 0.3 | Observation window and change states, revert rule, scheduler, HTML/CSV/PDF snapshots | Two consecutive weekly closes reproduce by hand |
 | v0 (public) | Legal checks, another person runs the clean-clone test, owner confirms | Owner confirms the organization, repository visibility, npm and GHCR |
 
-## Decisions for the owner
+## Owner decisions (2026-12-20)
 
-1. Where the public repository lives (personal account or an organization), and whether
-   the domain and site come with v0.
-2. Rights over the mountain engraving and the mark. Fonts are OFL and redistributable.
-3. Language: the brand and UI are Spanish, the code docs are English. Both, or one
-   primary?
-4. Self-hosted only for v0, or a hosted "connect my team" service later? The handoff's
-   connector flow implies a hosted option, so it changes auth and privacy scope.
+| Topic | Decision |
+|---|---|
+| Language | English everywhere: code, docs, UI, site and brand copy. The Spanish UI in `web/` and `docs/FRONTEND-HANDOFF.md` get translated in phase 0.1 |
+| Rights | The mark, the engraving and the prototype are the owner's, made with AI tools. NOTICE reserves the mark; code stays MIT. Purely AI-generated images may get weak copyright protection in some jurisdictions, so the mark is protected as a trademark, not by copyright on the art |
+| Deployment | Self-hosted for v0. Workspaces stay in the data model so a hosted option remains possible later |
+| Public repository | Proposed: `Xipher-Labs/yamazumi`. Stays private under `f0x1777` until v0, then transferred (GitHub keeps issues, history and redirects). Pending confirmation |

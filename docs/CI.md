@@ -54,7 +54,9 @@ host. Better signals, from the Licitar case:
 `compare --cut <ISO time> [--span-hours 24]` puts the same-length windows on each side of a
 change (a CI fix, a queue policy) side by side: merge-group minutes, failed and cancelled
 groups, PRs merged per hour, queue yield, manual removals, runner wait and runner hours per
-merged PR. Short windows are noisy, and a window can merge PRs that entered the queue
+merged PR. Throughput is shown per clock hour and per hour with at least one PR in the
+queue. `--cut-after-prs 1,2,3` sets the cut at the last merge of a list of PRs and refuses
+while any is unmerged. Short windows are noisy, and a window can merge PRs that entered the queue
 before it, so yield can exceed 1. Compare at least a week on each side before concluding.
 
 ## Fleet cost
