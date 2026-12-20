@@ -63,10 +63,13 @@ function trendChart(rows: { week: string; n: number; p50: number; p90: number; p
     rows.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[k])}" r="3.5" fill="${color}"/>`).join("") +
     `<text x="${x(rows.length - 1) + 10}" y="${y(rows[rows.length - 1][k]) + 4}" class="val">${k.toUpperCase()} ${usd(rows[rows.length - 1][k], 2)}</text>`;
   const ticks = [0, max / 2, max].map((v) => `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" stroke="${LINE}"/><text x="${left - 8}" y="${y(v) + 4}" text-anchor="end" class="lbl">${Math.round(v)}</text>`).join("");
-  const bands = rows.map((r, i) => incidents.has(r.week) ? `<rect x="${x(i) - 26}" y="26" width="52" height="${H - 26}" fill="${VER}" opacity="0.08"/><text x="${x(i)}" y="16" text-anchor="middle" class="lbl" style="fill:${VER}">${esc(incidents.get(r.week)!)}</text>` : "").join("");
+  const half = Math.min(26, (W - left - right) / (rows.length - 1) / 2);
+  // One label per run of consecutive incident weeks, so labels never overlap.
+  const bands = rows.map((r, i) => incidents.has(r.week) ? `<rect x="${x(i) - half}" y="26" width="${2 * half}" height="${H - 26}" fill="${VER}" opacity="0.08"/>${i && incidents.has(rows[i - 1].week) ? "" : (() => { const t = rows.length > 8 ? "CI incident" : incidents.get(r.week)!, w = t.length * 6.2, edge = x(i) - w / 2 < 0 ? "start" : x(i) + w / 2 > W ? "end" : "middle";
+          return `<text x="${edge === "start" ? x(i) - half : edge === "end" ? x(i) + half : x(i)}" y="16" text-anchor="${edge}" class="lbl" style="fill:${VER}">${esc(t)}</text>`; })()}` : "").join("");
   return `<svg viewBox="0 0 ${W} ${H + 40}" width="${W}" height="${H + 40}" role="img" aria-label="Cost per merged change by week: P50, P90 and P99">${bands}${ticks}
     ${line("p99", INK3, 1.5)}${line("p90", INK2, 2)}${line("p50", VER, 2.5)}
-    ${rows.map((r, i) => `<text x="${x(i)}" y="${H + 20}" text-anchor="middle" class="lbl">${short(r.week)}</text><text x="${x(i)}" y="${H + 35}" text-anchor="middle" class="lbl">${n0(r.n)} merged</text>`).join("")}</svg>`;
+    ${rows.map((r, i) => `<text x="${x(i)}" y="${H + 20}" text-anchor="middle" class="lbl">${short(r.week)}</text>${rows.length > 8 ? "" : `<text x="${x(i)}" y="${H + 35}" text-anchor="middle" class="lbl">${n0(r.n)} merged</text>`}`).join("")}</svg>`;
 }
 
 function table(head: string[], rows: (string | number)[][], right: number[] = []): string {
@@ -140,6 +143,11 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
   const lastDay = new Date(Date.parse(o.to) - 864e5).toISOString();
 
   const findings: string[] = [`<div class="find"><b>${pct(notDelivered, T)} of agent spend did not go into a merged change</b>${usd(notDelivered)}: open PRs ${usd(open)}, closed without merging ${usd(closed)}${reverted ? `, reverted ${usd(reverted)}` : ""}, and work with no PR ${usd(noPr)}.</div>`];
+  const withData = changes.filter((c) => c.agent_usd > 0).length;
+  if (changes.length && withData / changes.length < 0.8) {
+    const firstWeek = weeklyPercentiles(changes).find((w) => w.coverage >= 0.6)?.week;
+    findings.unshift(`<div class="find"><b>Agent data covers ${pct(withData, changes.length)} of merged changes</b>Session logs for part of the period are gone, so cost per merged change here understates the real cost.${firstWeek ? ` Coverage is complete from the week of ${short(firstWeek)}; read cost from there on.` : ""}</div>`);
+  }
   if (adds) findings.push(`<div class="find"><b>${n0(adds)} merge-queue entries produced ${n0(qr.merged ?? 0)} merges</b>${n0(adds - (qr.merged ?? 0))} entries left without merging; ${n0(qr.manual ?? 0)} were removed by hand.</div>`);
   if (ciTot) findings.push(`<div class="find"><b>${pct((ciB["Cancelled runs"] ?? 0) + (ciB["Failed runs"] ?? 0), ciTot)} of CI runner time went to runs that failed or were cancelled</b>${n0(ciTot)} runner hours across ${n0(runs)} workflow runs.</div>`);
 
@@ -179,9 +187,11 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
   const typical = rates.length ? rates[rates.length >> 1] : 0;
   const incidents = new Map<string, string>();
   for (const [w, v] of ciWeeks) { const rate = v.failed / Math.max(v.runs, 1); if (rate >= 0.2 && rate >= 2 * typical) incidents.set(w, `CI: ${Math.round(rate * 100)}% failed${v.topWorkflow ? " (" + v.topWorkflow + ")" : ""}`); }
-  if (trend.length >= 2) page("Over time", "Cost per merged change, week by week", `<p class="lead">Percentiles of agent cost per merged change, by the week it merged: P50 is the typical change, P90 and P99 the expensive tail; averages hide the tail, so they are not shown.${incidents.size ? " Shaded weeks had a CI incident (at least twice the usual share of failed runs): changes caught in it wait, re-enter the queue and need extra agent sessions, so the tail rises that week and the next." : ""}</p>
-    ${trendChart(trend, incidents)}
-    <div class="compact">${table(["Week", "Merged", "P50", "P90", "P99", "Max", "CI runs failed"], trend.map((w) => { const c = ciWeeks.get(w.week); return [short(w.week), n0(w.n), usd(w.p50, 2), usd(w.p90, 2), usd(w.p99, 2), usd(w.max, 2), c ? pct(c.failed, c.runs) : "–"]; }), [1, 2, 3, 4, 5, 6])}</div>
+  // Weeks where most merged changes have no agent spend at all are missing data, not cheap work.
+  const covered = trend.filter((w) => w.coverage >= 0.6), gaps = trend.length - covered.length;
+  if (trend.length >= 2) page("Over time", "Cost per merged change, week by week", `<p class="lead">Percentiles of agent cost per merged change, by the week it merged: P50 is the typical change, P90 and P99 the expensive tail; averages hide the tail, so they are not shown.${incidents.size ? " Shaded weeks had a CI incident (at least twice the usual share of failed runs): changes caught in it wait, re-enter the queue and need extra agent sessions, so the tail rises that week and the next." : ""}${gaps ? ` ${gaps} week${gaps > 1 ? "s" : ""} with agent data for under 60% of merged changes ${gaps > 1 ? "are" : "is"} left out of the chart (session logs gone), not shown as cheap.` : ""}</p>
+    ${trendChart(covered, incidents)}
+    <div class="compact">${table(["Week", "Merged", "Agent data", "P50", "P90", "P99", "Max", "CI runs failed"], trend.map((w) => { const c = ciWeeks.get(w.week), ok = w.coverage >= 0.6; return [short(w.week), n0(w.n), pct(w.coverage, 1), ok ? usd(w.p50, 2) : "–", ok ? usd(w.p90, 2) : "–", ok ? usd(w.p99, 2) : "–", ok ? usd(w.max, 2) : "–", c ? pct(c.failed, c.runs) : "–"]; }), [1, 2, 3, 4, 5, 6, 7])}</div>
 `);
 
   // Month by month: the last few calendar months to the report's end, with agent-data coverage.

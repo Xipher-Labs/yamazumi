@@ -118,7 +118,7 @@ export function explainMarkdown(e: Explanation): string {
 }
 
 const pq = (xs: number[], p: number) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) * p)]; };
-export type WeekPercentiles = { week: string; n: number; p50: number; p90: number; p99: number; max: number; total: number };
+export type WeekPercentiles = { week: string; n: number; p50: number; p90: number; p99: number; max: number; total: number; coverage: number }; // coverage: share with any agent spend
 
 /** Cost per merged change by the week it merged: percentiles, never the mean. */
 export function weeklyPercentiles(changes: ChangeDetail[]): WeekPercentiles[] {
@@ -128,7 +128,7 @@ export function weeklyPercentiles(changes: ChangeDetail[]): WeekPercentiles[] {
     const t = new Date(c.date + "T00:00:00Z"), w = new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10);
     (g.get(w) ?? g.set(w, []).get(w)!).push(c.agent_usd);
   }
-  return [...g.entries()].sort().map(([week, xs]) => ({ week, n: xs.length, p50: pq(xs, 0.5), p90: pq(xs, 0.9), p99: pq(xs, 0.99), max: Math.max(...xs), total: xs.reduce((a, x) => a + x, 0) }));
+  return [...g.entries()].sort().map(([week, xs]) => ({ week, n: xs.length, p50: pq(xs, 0.5), p90: pq(xs, 0.9), p99: pq(xs, 0.99), max: Math.max(...xs), total: xs.reduce((a, x) => a + x, 0), coverage: xs.filter((x) => x > 0).length / xs.length }));
 }
 
 /** Share of completed CI runs that failed, by the week they started (for annotating trends). */
