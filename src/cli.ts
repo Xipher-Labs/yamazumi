@@ -103,7 +103,7 @@ if (userConfig.db && values.db === join(homedir(), ".local/share/yamazumi/metric
 
 // The demo company has its own synthetic fleet, so its CI cost pages show something.
 if (values.repo === DEMO_REPO) { // never the user's real fleet
-  ciCfg.periods = [{ from: "2020-01-01", usd_month: 400, vcpus: 32, note: "synthetic demo fleet" }];
+  ciCfg.periods = [{ from: "2020-01-01", usd_month: 250, vcpus: 8, note: "synthetic demo fleet" }];
   ciCfg.classes = [{ match: "self-hosted", vcpus: 2, note: "synthetic" }];
 }
 

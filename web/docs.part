@@ -1,37 +1,33 @@
 <div id="docs" class="wrap" hidden>
-<aside><a href="#docs">Getting started</a><a href="#docs-install">Installation</a><a href="#docs-env">Variables</a><a href="#docs-data">First report</a><a href="#docs-repo">Public repository</a><a href="#reports">View reports →</a></aside>
+<aside><a href="#docs">Getting started</a><a href="#docs-install">Installation</a><a href="#docs-env">Configuration</a><a href="#docs-data">First report</a><a href="#docs-repo">Public repository</a><a href="#reports">View reports →</a></aside>
 <article>
-<div class="docintro"><div><p>Technical guide / Draft</p><h1>Getting started</h1></div><div id="docpeak" aria-hidden="true"></div></div>
-<p>Try Yamazumi with sample data. Open this HTML file in your browser and choose <a href="#reports">View reports</a>. You can move through the series, change the frequency and download the result without creating an account.</p>
+<div class="docintro"><div><p>Technical guide / v0.3</p><h1>Getting started</h1></div><div id="docpeak" aria-hidden="true"></div></div>
+<p>Yamazumi runs on your machine and reads your coding agents' local logs, your pull requests and your CI runs. Nothing leaves the machine. The <a href="#reports">reports here</a> use a fictional company; your own open locally with <code>yamazumi ui</code>.</p>
 <section id="docs-install"><h2>Installation</h2>
-<p>The prototype runs without installing anything. If you have the frontend package, you can rebuild it with Node.js 22 from the folder that contains the build file.</p>
-<div class="snippet"><pre>node build.cjs</pre><button>Copy</button></div>
-<p>Open the generated <code>Yamazumi.html</code> file in that folder. The monthly view for October 2026 should show USD 6.95 per delivery.</p>
-<details><summary>Team deployment · Proposal</summary>
-<p>This flow is not implemented yet. The server version would need Docker with Compose, a published repository and a configuration template. The commands show the intended path from the root of the future repository.</p>
-<div class="snippet"><pre>cp .env.example .env
-docker compose up -d
-docker compose ps</pre><button>Copy</button></div>
-<p>Before starting, fill in your team's configuration on the server. The expected result is a healthy service and a first test report. To stop it, the proposal is <code>docker compose down</code>.</p></details>
+<p>You need Node.js 22.18 or newer and the GitHub CLI signed in (<code>gh auth login</code>). agentsview is optional and adds 50+ agents.</p>
+<div class="snippet"><pre>npm install -g yamazumi
+cd your-repo
+yamazumi init
+yamazumi up</pre><button>Copy</button></div>
+<p><code>init</code> detects the repository, GitHub access and agent logs. <code>up</code> collects, charges each agent call to its pull request, runs the attribution checks and writes <code>yamazumi-report.html</code>. Then try <code>yamazumi explain --pr 123</code>, <code>yamazumi breakdown --by tier,area</code> or <code>yamazumi ui</code>. No data yet? <code>yamazumi demo</code> builds the fictional company shown here.</p>
+<details><summary>Team deployment</summary>
+<p>Each machine pushes usage metadata (never prompts or code) to a self-hosted hub that recomputes attribution and serves the team's reports behind member tokens.</p>
+<div class="snippet"><pre>docker compose -f deploy/docker-compose.yml --profile team up -d yamazumi-hub
+docker exec yamazumi-yamazumi-hub-1 node src/cli.ts hub add-member alice
+yamazumi agent install --hub https://hub.example.com --token yz_... --repo owner/name</pre><button>Copy</button></div>
+<p>Open <code>/app</code> on the hub with any user name and your member token as the password. Add <code>--dataroom-dir</code> to the hub to write a data-room bundle after each month closes.</p></details>
 </section>
-<section id="docs-env"><h2>Environment variables</h2>
-<p>Proposed server configuration. The prototype ignores these variables. The example values define the contract with the development team.</p>
-<div class="snippet"><pre id="envSample">YZ_MODE=demo
-YZ_TIMEZONE=UTC
-YZ_SCHEDULES=week,fortnight,month,quarter,year
-YZ_REPORT_TIME=09:00
-YZ_RETENTION_DAYS=30
-YZ_REPOS=example/core,example/web
-YZ_SOURCES=github,actions,otel
-YZ_DATABASE_URL_FILE=
-YZ_GITHUB_AUTH_FILE=</pre><button>Copy</button></div>
+<section id="docs-env"><h2>Configuration</h2>
+<p>Plain JSON files in <code>~/.config/yamazumi/</code>. Every file is optional.</p>
+<div class="snippet"><pre id="envSample">config.json     repository and data paths (written by init)
+ci-fleet.json   CI fleet cost and runner classes
+teams.json      teams by label or author, for breakdown --by team
+alerts.json     alert rules and an optional webhook</pre><button>Copy</button></div>
 <dl>
-<dt>YZ_MODE</dt><dd>Required. Use <code>demo</code> for fictional data or <code>team</code> for authorized services.</dd>
-<dt>YZ_TIMEZONE · YZ_REPORT_TIME</dt><dd>Time zone and local time at which the report is prepared, the day after the cutoff.</dd>
-<dt>YZ_SCHEDULES</dt><dd>Comma-separated frequencies. Add <code>split-week</code> to generate reports at the end of Wednesday and Sunday.</dd>
-<dt>YZ_RETENTION_DAYS</dt><dd>Window for checking whether a change is still kept. Default of 30 days.</dd>
-<dt>YZ_REPOS · YZ_SOURCES</dt><dd>Repositories and sources enabled in team mode. Link each usage event to a change only once.</dd>
-<dt>YZ_DATABASE_URL_FILE · YZ_GITHUB_AUTH_FILE</dt><dd>Local server paths for the database connection and the GitHub authorization. Keep credentials out of the web client and the repository.</dd>
+<dt>ci-fleet.json</dt><dd>Periods with the monthly cost of your self-hosted runners and, optionally, their total vCPUs to see idle capacity. Classes map runner labels to vCPUs; GitHub-hosted prices have defaults.</dd>
+<dt>teams.json</dt><dd><code>{"teams": {"payments": {"labels": ["area:payments"]}}}</code></dd>
+<dt>alerts.json</dt><dd>Rules such as P90 cost per change above a threshold, CI failure share above 20% or merge-queue yield below 0.6. With a webhook, the hub posts them daily.</dd>
+<dt>Prices</dt><dd>Published per-token list prices per model; dollars are API-equivalent, not your subscription bill.</dd>
 </dl>
 </section>
 <section id="docs-data"><h2>First report</h2>
@@ -44,6 +40,6 @@ pr-2,2025-10-03,core,3,1,18000,20,discarded</pre><button>Copy</button></div>
 </section>
 <section id="docs-repo"><h2>Public repository</h2>
 <p>The code lives at <a href="https://github.com/Xipher-Labs/yamazumi" style="text-decoration:underline">github.com/Xipher-Labs/yamazumi</a>. The repository brings together the method, the reference code, the installation guide, the variables template, the connectors and reproducible examples. The code is MIT licensed. The Yamazumi mark and artwork are reserved (see NOTICE).</p>
-<p>The site and the repository will share the same versioned documentation. Each release will state which sources are available and which permissions they require.</p>
+<p>Agents can query Yamazumi over MCP (<code>yamazumi mcp</code>), and <code>yamazumi export:dataroom</code> writes a verifiable bundle for investors. The method, attribution rules and checks are documented in the repository.</p>
 <a href="#reports" class="btn">Try the report %%ARROW%%</a></section>
 </article></div>
