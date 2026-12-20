@@ -19,6 +19,7 @@ rule attributed each token, so coverage and confidence are visible, not hidden.
 |---|---|---|
 | Claude Code | `projects/**/<session>.jsonl`, `**/subagents/*.jsonl` | Dedupe by `message.id` (one response is written as several lines); keep the max of each counter. Skip `<synthetic>` model lines. |
 | Codex CLI | `sessions/YYYY/MM/DD/rollout-*.jsonl` | Usage = delta of cumulative `total_token_usage`; first event uses `last_token_usage` (forks start from the parent's total). `input_tokens` includes cached input; store uncached = input − cached. |
+| Codex CLI, logs gone | `state_<n>.sqlite` → `threads` | One row per thread whose rollout files were cleaned up: `tokens_used` (= input + cached input + output; matches per-call sums within 0.1%) split by the same model's measured mix on threads that kept their logs. Branch, cwd and model from the thread. `source = 'codex-state'`: monthly totals are close, a single change's cost is an estimate. A checkout named after its PR (`rv-4473-r1`, `pr-812`) with no branch is session evidence for that PR (`cwd-pr`, weight of a PR link). |
 | Hermes / DeepSeek | `state.db` → `sessions` | Session-level totals only (no per-call split). |
 | Grok CLI | `~/.grok/sessions/*/summary.json` | Records branch and commit, but no token counts locally → reported as *unmeasured*. |
 | Devin, cloud agents | none locally | *Unmeasured* until an export/API adapter exists. |
@@ -117,8 +118,12 @@ Subscriptions make API-equivalent cost an *opportunity* cost, not a bill.
 - Claude Code does not write every billed call to transcripts (some advisor calls, partial
   sub-agent usage). Measured tokens are a lower bound.
 - Codex rollouts rarely carry a branch; attribution depends on worktree reuse and mentions.
-- Deleted local logs cannot be recovered; the measurable window starts at the oldest
-  surviving transcript per tool.
+- Deleted local logs cannot be recovered, except Codex threads still listed in Codex's state
+  database (see above). The measurable window starts at the oldest surviving record per tool;
+  `yamazumi months` shows each month's coverage (merged changes with any attributed spend).
+- Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default). Raise it in
+  `~/.claude/settings.json` and keep collecting daily (`yamazumi agent install` or agentsview),
+  so history survives.
 
 ## Checks
 

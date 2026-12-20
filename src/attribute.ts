@@ -108,6 +108,9 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
       UNION ALL
       SELECT tool, session_id, pr_number, hits FROM session_pr_evidence WHERE repo='${repo}' AND kind='mention'
       UNION ALL
+      -- the session ran in a checkout named after the PR (rv-4473-r1): as strong as a PR link
+      SELECT tool, session_id, pr_number, 10 FROM session_pr_evidence WHERE repo='${repo}' AND kind='cwd-pr'
+      UNION ALL
       -- a commit trailer names the session that wrote the change: the strongest session evidence
       SELECT DISTINCT s.tool, s.session_id, t.number, 50
       FROM pr_session_trailers t JOIN sessions s ON s.session_id = t.session_id AND (t.tool IS NULL OR t.tool = s.tool)

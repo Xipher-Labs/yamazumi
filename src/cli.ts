@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { mkdtempSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { existsSync } from "node:fs";
 import { openDb } from "./db.ts";
 import { collectClaude } from "./collectors/claude.ts";
@@ -15,6 +15,7 @@ import { collectOtel } from "./collectors/otel.ts";
 import { collectAgentsview } from "./collectors/agentsview.ts";
 import { collectBilling, collectCi } from "./collectors/ci.ts";
 import { snapshotRunners, watchRunners } from "./collectors/runners.ts";
+import { collectCodexState } from "./collectors/codex-state.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
@@ -52,6 +53,8 @@ const { values, positionals } = parseArgs({
     since: { type: "string", default: daysAgo(90) },
     "claude-root": { type: "string", multiple: true },
     "codex-root": { type: "string", multiple: true },
+    "codex-home": { type: "string", multiple: true },    // Codex homes to read state_<n>.sqlite from (default ~/.codex, $CODEX_HOME)
+    "codex-state": { type: "boolean", default: true },   // collect: recover Codex threads whose rollout files are gone (--no-codex-state)
     "github-db": { type: "string" },
     from: { type: "string", default: daysAgo(30) },
     to: { type: "string", default: daysAgo(-1) }, // exclusive-friendly: tomorrow
@@ -125,7 +128,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -286,6 +289,11 @@ if (cmd === "collect:local" || (collectAll && values.collector === "native")) {
   const sel = { k, n: nShards, since: values["files-since"] ? Date.parse(values["files-since"]) : 0 };
   await collectClaude(db, claudeRoots.filter(existsSync), repo, console.error, sel);
   await collectCodex(db, codexRoots.filter(existsSync), repo, console.error, sel);
+}
+// Codex threads whose rollout files were cleaned up, from Codex's state database (estimates).
+if (cmd === "collect:codex-state" || (collectAll && values["codex-state"])) {
+  const homes = [...(values["codex-home"] ?? []), process.env.CODEX_HOME ?? "", join(homedir(), ".codex"), ...(values["codex-root"] ?? []).map((r) => dirname(r))].filter(Boolean);
+  collectCodexState(db, homes, repo);
 }
 if (collectAll || cmd === "collect:otel") {
   await collectOtel(db, values["otel-dir"]!);

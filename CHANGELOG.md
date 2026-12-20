@@ -17,6 +17,11 @@ always called out, because they change the numbers.
 - **Metric change:** sampled CI jobs scale by their workflow's sampling rate per week, not over
   the whole window, so a backfill sampled at 1 in 50 next to daily collection at 1 in 10 is
   weighted correctly. Per-change CI cost uses one model over every collected run.
+- `collect:codex-state` (run by `collect` and `up`): Codex threads whose rollout files were
+  cleaned up are recovered from Codex's state database, with the token split estimated from
+  the same model's measured mix (`source = 'codex-state'`). Review checkouts named after their PR
+  (`rv-4473-r1`) attribute to it when no branch was recorded.
+- Prices for gpt-6-sol, gpt-6-astra, gpt-6-luna, gpt-5.6-sol and gpt-5.6-luna (LiteLLM).
 - Faster `explain` and dashboard on large ledgers (indexes on PR number; fixed join order).
 
 ## 0.3.0 — 2026-12-20

@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS session_pr_evidence (
   session_id TEXT NOT NULL,
   repo TEXT NOT NULL,
   pr_number INTEGER NOT NULL,
-  kind TEXT NOT NULL,            -- pr-link | mention
+  kind TEXT NOT NULL,            -- pr-link | mention | cwd-pr
   hits INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (tool, session_id, repo, pr_number, kind)
 );
