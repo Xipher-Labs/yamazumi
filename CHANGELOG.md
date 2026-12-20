@@ -21,6 +21,9 @@ First public version, published to npm as `yamazumi`.
   - CI runner hours, runner wait, failed and cancelled share, fleet cost per merged PR;
   - DORA-style delivery from promotion PRs.
 - `compare`: before/after metrics around a change.
+- `report --html/--pdf`: a print-ready delivery report in the Yamazumi look, covering all
+  work (open, closed, reverted, after-close, no PR), cost per change by dimension, outliers,
+  merge queue and CI. `--pdf` uses a local Chrome, Chromium or Edge.
 - `breakdown`: cost per change by tier, executor, area, label family, priority, author, size,
   week or team, with attribution coverage, CI cost per change and the most expensive changes.
 - Attribution: work on a branch after its PR closed is no longer charged to it (it was a

@@ -34,8 +34,12 @@ delivery system, never a person: there are no individual rankings.
   even without deployment records.
 - **Before and after.** `yamazumi compare --cut <time>` measures a policy or CI change against
   the same-length window before it.
-- **Reports for people.** A self-contained web report (`yamazumi ui`), Markdown reports, and
-  optional Grafana dashboards over Apache DevLake.
+- **All work, not only what merged.** Spend on open PRs, closed PRs, reverted changes, branch
+  work after a PR closed and work that never became a PR is reported, never dropped.
+- **Cost per change, sliced any way.** By review tier, area label, priority, executor, author,
+  size or team, with how much of each number rests on confident attribution.
+- **Reports for people.** A print-ready PDF report, a self-contained web report
+  (`yamazumi ui`), Markdown, and optional Grafana dashboards over Apache DevLake.
 
 ## Quick start (one machine)
 
@@ -49,6 +53,8 @@ npm install -g yamazumi            # or run any command with: npx yamazumi <comm
 yamazumi collect   --repo owner/name   # agent usage, OTel, GitHub PRs, CI runs, billing
 yamazumi attribute --repo owner/name   # charge calls to pull requests
 yamazumi report    --repo owner/name --out report.md
+yamazumi report    --repo owner/name --html report.html --pdf report.pdf   # print-ready report
+yamazumi breakdown --repo owner/name --by tier,area,executor,size        # cost per change by dimension
 yamazumi ui        --repo owner/name   # web report on http://127.0.0.1:8788
 ```
 

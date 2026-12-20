@@ -1,0 +1,215 @@
+// A print-ready delivery report in the Yamazumi look (brand manual v3.1): ivory, indigo, one
+// vermilion accent for the finding, Shippori Mincho for headings and figures, M PLUS 1p for text.
+// Flat bars from zero, no landscape art. Every section is skipped when its data is missing.
+// Print it to PDF from a browser, or with `--pdf` when Chrome/Chromium/Edge is installed.
+import type { DatabaseSync } from "node:sqlite";
+import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { outcomes, type Outcomes, sumOf } from "./outcomes.ts";
+import { changeDetails, dimension, type ChangeDetail, type Teams } from "./breakdown.ts";
+import type { FleetPeriod } from "./report.ts";
+
+const ASSETS = new URL("../web/assets/", import.meta.url).pathname;
+const INK = "#151B46", VER = "#ED4824", SEC = "#535974", IVORY = "#FAF9F4", LINE = "#D9D8D0", INK2 = "#5A6090", INK3 = "#A9ACC6";
+
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const usd = (x: number, dp = 0) => (Number.isFinite(x) ? "USD " + x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp }) : "–");
+const n0 = (x: number) => (Number.isFinite(x) ? Math.round(x).toLocaleString("en-US") : "–");
+const pct = (a: number, b: number) => (b ? ((100 * a) / b).toFixed(1) + "%" : "–");
+const day = (d: string) => new Date(d.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const short = (d: string) => new Date(d.slice(0, 10) + "T00:00:00Z").toLocaleDateString("en-US", { day: "numeric", month: "short", timeZone: "UTC" });
+const q = (xs: number[], p: number) => { if (!xs.length) return NaN; const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) * p)]; };
+
+function font(file: string): string {
+  const p = ASSETS + file;
+  return existsSync(p) ? `url(data:font/ttf;base64,${readFileSync(p).toString("base64")})` : "local(serif)";
+}
+
+function hbar(items: { label: string; v: number; c?: string }[], unit: (v: number) => string, w = 540): string {
+  const max = Math.max(...items.map((i) => i.v), 1e-9), labelW = 200, barW = w - labelW - 120, row = 32;
+  return `<svg viewBox="0 0 ${w} ${items.length * row}" width="${w}" height="${items.length * row}" role="img">${items.map((it, k) => {
+    const y = k * row, bw = Math.max(1.5, (barW * it.v) / max);
+    return `<text x="0" y="${y + row / 2 + 4}" class="lbl">${esc(it.label)}</text><rect x="${labelW}" y="${y + 8}" width="${bw}" height="${row - 16}" fill="${it.c ?? (it.v === max ? VER : INK)}"/><text x="${labelW + bw + 8}" y="${y + row / 2 + 4}" class="val">${esc(unit(it.v))}</text>`;
+  }).join("")}</svg>`;
+}
+
+function weeklyChart(o: Outcomes): string {
+  const weeks = Object.keys(o.weekly).sort();
+  if (!weeks.length) return "";
+  const W = 900, H = 240, left = 30, bw = Math.min(90, (W - left) / weeks.length - 30), gap = (W - left - weeks.length * bw) / weeks.length;
+  const tot = (w: string) => Object.values(o.weekly[w]).reduce((a, v) => a + (v ?? 0), 0);
+  const notMerged = (w: string) => Object.entries(o.weekly[w]).filter(([k]) => !k.endsWith(":merged")).reduce((a, [, v]) => a + (v ?? 0), 0);
+  const max = Math.max(...weeks.map(tot)), sy = (v: number) => ((H - 50) * v) / max;
+  return `<svg viewBox="0 0 ${W} ${H + 30}" width="${W}" height="${H + 30}" role="img"><line x1="${left}" x2="${W}" y1="${H}" y2="${H}" stroke="${LINE}"/>${weeks.map((w, i) => {
+    const x = left + i * (bw + gap) + gap / 2, t = tot(w), nm = notMerged(w), m = o.mergedByWeek[w] ?? 0;
+    return `<rect x="${x}" y="${H - sy(t)}" width="${bw}" height="${sy(t - nm)}" fill="${INK}"/><rect x="${x}" y="${H - sy(nm)}" width="${bw}" height="${sy(nm)}" fill="${VER}"/>
+      <text x="${x + bw / 2}" y="${H - sy(t) - 24}" text-anchor="middle" class="val">${usd(t)}</text>
+      <text x="${x + bw / 2}" y="${H - sy(t) - 9}" text-anchor="middle" class="lbl">${n0(m)} merged${m ? " · " + usd(t / m) + "/PR" : ""}</text>
+      <text x="${x + bw / 2}" y="${H + 20}" text-anchor="middle" class="lbl">${short(w)}</text>`;
+  }).join("")}</svg>`;
+}
+
+function table(head: string[], rows: (string | number)[][], right: number[] = []): string {
+  return `<table><tr>${head.map((h, i) => `<th${right.includes(i) ? ' class="r"' : ""}>${esc(h)}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c, i) => `<td${right.includes(i) ? ' class="r"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+
+function dimTable(changes: ChangeDetail[], by: string, teams: Teams): string {
+  const key = dimension(by, teams), g = new Map<string, ChangeDetail[]>();
+  for (const c of changes) (g.get(key(c)) ?? g.set(key(c), []).get(key(c))!).push(c);
+  const rows = [...g.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 7);
+  const m = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return table([by[0].toUpperCase() + by.slice(1), "Changes", "Median USD", "P90 USD"], rows.map(([k, cs]) => [k, n0(cs.length), m(q(cs.map((c) => c.agent_usd), 0.5)), m(q(cs.map((c) => c.agent_usd), 0.9))]), [1, 2, 3]);
+}
+
+export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; teams?: Teams; title?: string; dimensions?: string[] };
+
+export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): string {
+  const name = repo.split("/")[1];
+  const out = outcomes(db, repo, o.prices, o.from, o.to);
+  const T = out.total;
+  if (!T) throw new Error("No attribution yet. Run `yamazumi collect --repo owner/name` and `yamazumi attribute --repo owner/name` first.");
+  const merged = sumOf(out, ":merged"), open = sumOf(out, ":open"), closed = sumOf(out, ":closed"), reverted = sumOf(out, ":reverted");
+  const noPr = sumOf(out, "unattr:") + (out.buckets["coord:unallocated"] ?? 0);
+  const direct = sumOf(out, "direct:");
+  const notDelivered = T - merged;
+  const b = out.buckets;
+  const opened = Object.values(out.opened).reduce((a, v) => a + v, 0);
+
+  // Merge queue
+  const qr = Object.fromEntries((db.prepare(`SELECT lower(detail) d, count(*) n FROM pr_events WHERE repo=? AND kind='RemovedFromMergeQueueEvent' AND at>=? AND at<? GROUP BY 1`).all(repo, o.from, o.to) as any[]).map((r) => [r.d, r.n]));
+  const adds = (db.prepare("SELECT count(*) n FROM pr_events WHERE repo=? AND kind='AddedToMergeQueueEvent' AND at>=? AND at<?").get(repo, o.from, o.to) as any).n as number;
+  const qWeeks = db.prepare(`SELECT date(at, 'weekday 0', '-6 days') w, sum(kind='AddedToMergeQueueEvent') adds,
+      sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='merged') merged, sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='manual') manual,
+      sum(kind='RemovedFromMergeQueueEvent' AND lower(detail) IN ('failed_checks','checks_timed_out')) failed
+    FROM pr_events WHERE repo=? AND at>=? AND at<? GROUP BY 1 ORDER BY 1`).all(repo, o.from, o.to) as any[];
+
+  // CI
+  const runs = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND created_at>=? AND created_at<? AND status='completed'").get(repo, o.from, o.to) as any).n as number;
+  const sampled = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND created_at>=? AND created_at<? AND jobs_sampled=1").get(repo, o.from, o.to) as any).n as number;
+  const scale = sampled ? runs / sampled : 0;
+  const prState = new Map((db.prepare("SELECT number, merged_at IS NOT NULL m FROM prs WHERE repo=?").all(repo) as any[]).map((p) => [p.number, p.m]));
+  const ciB: Record<string, number> = {};
+  for (const r of db.prepare(`SELECT r.pr_number n, r.conclusion c, sum(max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 24)) h
+      FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at>=? AND r.created_at<? GROUP BY 1, 2`).all(repo, o.from, o.to) as any[]) {
+    const k = r.c === "cancelled" ? "Cancelled runs" : r.c === "failure" ? "Failed runs" : r.n == null ? "Succeeded, no PR" : prState.get(r.n) ? "Succeeded, PR merged" : "Succeeded, PR not merged";
+    ciB[k] = (ciB[k] ?? 0) + r.h * scale;
+  }
+  const ciTot = Object.values(ciB).reduce((a, v) => a + v, 0);
+  const waits = (db.prepare(`SELECT max(0, (julianday(j.started_at) - julianday(j.created_at)) * 1440) v FROM ci_jobs j JOIN ci_runs r USING(repo, run_id)
+    WHERE j.repo=? AND j.hosted=0 AND j.started_at IS NOT NULL AND r.created_at>=? AND r.created_at<?`).all(repo, o.from, o.to) as any[]).map((r) => r.v as number);
+  const fleetDays = (o.fleet ?? []).reduce((acc, p) => {
+    for (let t = Date.parse(o.from); t < Date.parse(o.to); t += 864e5) { const d = new Date(t).toISOString().slice(0, 10); if (d >= p.from && (!p.to || d < p.to)) acc.usd += (p.usd_month * 12) / 365; }
+    return acc;
+  }, { usd: 0 });
+
+  // Path to production
+  const prod = db.prepare(`SELECT sum(head_ref LIKE 'hotfix/%') hotfixes,
+      sum(head_ref LIKE 'release/%' OR head_ref IN (SELECT DISTINCT base_ref FROM prs WHERE repo=? AND base_ref IS NOT NULL)) promotions
+    FROM prs WHERE repo=? AND merged_at>=? AND merged_at<?`).get(repo, repo, o.from, o.to) as any;
+
+  // Per change
+  let changes: ChangeDetail[] = [];
+  try { changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet }).filter((c) => c.status !== "discarded"); } catch { /* no attribution */ }
+  const dims = (o.dimensions ?? ["tier", "executor", "size"]).filter((d) => { try { const k = dimension(d, o.teams); return new Set(changes.map(k)).size > 1; } catch { return false; } });
+
+  const head = (k: string, n: number) => `<header><span>${esc(k)}</span><span>${String(n).padStart(2, "0")}</span></header>`;
+  const kpi = (k: string, v: string, n = "") => `<div class="kpi"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${n ? `<div class="n">${esc(n)}</div>` : ""}</div>`;
+  const pages: string[] = [];
+  let num = 1;
+  const page = (kicker: string, title: string, body: string) => pages.push(`<section class="page">${head(kicker, ++num)}<h1>${esc(title)}</h1>${body}</section>`);
+  const lastDay = new Date(Date.parse(o.to) - 864e5).toISOString();
+
+  const findings: string[] = [`<div class="find"><b>${pct(notDelivered, T)} of agent spend did not go into a merged change</b>${usd(notDelivered)}: open PRs ${usd(open)}, closed without merging ${usd(closed)}${reverted ? `, reverted ${usd(reverted)}` : ""}, and work with no PR ${usd(noPr)}.</div>`];
+  if (adds) findings.push(`<div class="find"><b>${n0(adds)} merge-queue entries produced ${n0(qr.merged ?? 0)} merges</b>${n0(adds - (qr.merged ?? 0))} entries left without merging; ${n0(qr.manual ?? 0)} were removed by hand.</div>`);
+  if (ciTot) findings.push(`<div class="find"><b>${pct((ciB["Cancelled runs"] ?? 0) + (ciB["Failed runs"] ?? 0), ciTot)} of CI runner time went to runs that failed or were cancelled</b>${n0(ciTot)} runner hours across ${n0(runs)} workflow runs.</div>`);
+
+  page("Summary", "Where did the change stop?", `<div class="row"><div class="col">
+     <div class="k">Cost per merged change, fully loaded</div><div class="big">${usd(T / Math.max(out.merged, 1), 2)}</div>
+     <p>${usd(T)} of agent work (API-equivalent) divided by ${n0(out.merged)} merged pull requests. Direct work is ${usd(direct / Math.max(out.merged, 1), 2)} of that; the rest is coordination and work that did not merge.</p>
+    </div><div class="col">${findings.join("")}</div></div>
+    <div class="kpis">${kpi("Pull requests opened", n0(opened), `${n0(out.opened.merged + out.opened.reverted)} merged · ${n0(out.opened.closed)} closed · ${n0(out.opened.open)} open`)}
+     ${kpi("Overhead", (T / Math.max(direct, 1e-9)).toFixed(2) + "×", "total ÷ direct spend")}
+     ${adds ? kpi("Merge-queue yield", ((qr.merged ?? 0) / adds).toFixed(2), "merges ÷ entries") : ""}
+     ${ciTot ? kpi("CI runner hours", n0(ciTot), n0(runs) + " workflow runs") : ""}
+     ${prod?.promotions ? kpi("Promotions", n0(prod.promotions), n0(prod.hotfixes ?? 0) + " hotfixes") : ""}</div>`);
+
+  page("All work, not only what merged", "Where the agent spend went", `<p class="lead">Each call is charged to the pull request it served and grouped by what happened to that PR. Coordination is spread over the PRs each coordinating session worked on. Calls with no PR keep their own buckets; nothing is dropped.</p>
+    ${(() => { const parts = [["Merged", merged, INK], ["Still open", open, INK2], ["Closed or reverted", closed + reverted, VER], ["No PR", noPr, INK3]] as const; let x = 0;
+      return `<svg viewBox="0 0 900 30" width="900" height="30">${parts.map(([, v, c]) => { const w = (900 * v) / T; const r = `<rect x="${x}" y="0" width="${Math.max(w - 2, 0.5)}" height="30" fill="${c}"/>`; x += w; return r; }).join("")}</svg>
+      <div class="legend">${parts.map(([l, v, c]) => `<span><i style="background:${c}"></i>${l} ${pct(v, T)}</span>`).join("")}</div>`; })()}
+    <div class="row"><div class="col">${table(["Outcome", "PRs opened", "Direct", "Coordination", "Share"], [
+      ["Merged", n0(out.opened.merged), usd(b["direct:merged"] ?? 0), usd(b["coord:merged"] ?? 0), pct(merged, T)],
+      ["Still open", n0(out.opened.open), usd(b["direct:open"] ?? 0), usd(b["coord:open"] ?? 0), pct(open, T)],
+      ["Closed without merging", n0(out.opened.closed), usd(b["direct:closed"] ?? 0), usd(b["coord:closed"] ?? 0), pct(closed, T)],
+      ...(reverted ? [["Merged, then reverted", n0(out.opened.reverted), usd(b["direct:reverted"] ?? 0), usd(b["coord:reverted"] ?? 0), pct(reverted, T)]] : []),
+      ["Branch work after its PR closed", "–", usd(b["unattr:after-close"] ?? 0), "–", pct(b["unattr:after-close"] ?? 0, T)],
+      ["On a branch, never opened as a PR", "–", usd(b["unattr:branch-no-pr"] ?? 0), "–", pct(b["unattr:branch-no-pr"] ?? 0, T)],
+      ["No branch or PR", "–", usd(b["unattr:no-branch"] ?? 0), b["coord:unallocated"] ? usd(b["coord:unallocated"]) : "–", pct((b["unattr:no-branch"] ?? 0) + (b["coord:unallocated"] ?? 0), T)],
+    ], [1, 2, 3, 4])}</div><div class="col narrow"><h2>Reading it</h2><p>Closed PRs took ${pct(closed, T)} of spend${out.closedMedianHours != null ? `, and a closed PR lived a median of ${Math.round(out.closedMedianHours)} hours` : ""}. Open PRs hold ${usd(open)} of work in progress: it may still merge, so it is not waste yet.</p></div></div>`);
+
+  page("By week", "Spend and merged changes, week by week", `<p class="lead">Indigo is work that merged; vermilion is work that did not (open, closed, reverted or no PR). Above each bar: PRs merged that week and spend per merged PR. The first and last weeks can be partial.</p>${weeklyChart(out)}`);
+
+  if (changes.length) page("Cost per change", "What one change costs", `<p class="lead">Agent cost per merged or pending change (direct plus allocated coordination). Median ${usd(q(changes.map((c) => c.agent_usd), 0.5), 2)}, P90 ${usd(q(changes.map((c) => c.agent_usd), 0.9), 2)}; the most expensive 10% of changes account for ${pct([...changes].sort((a, b) => b.agent_usd - a.agent_usd).slice(0, Math.ceil(changes.length / 10)).reduce((s, c) => s + c.agent_usd, 0), changes.reduce((s, c) => s + c.agent_usd, 0))} of the spend.</p>
+    <div class="row">${dims.slice(0, 3).map((d) => `<div class="col">${dimTable(changes, d, o.teams ?? {})}</div>`).join("")}</div>`);
+
+  if (changes.length) page("Outliers", "The most expensive changes", `${table(["Change", "Agent USD", "Coordination share", "Lines", "Hours open", "CI runs", "Tier"], [...changes].sort((a, b) => b.agent_usd - a.agent_usd).slice(0, 10).map((c) => ["#" + c.number, usd(c.agent_usd), pct(c.coordination_usd, c.agent_usd), n0(c.lines), n0(c.minutes / 60), n0(c.ci_runs), c.tier ?? "–"]), [1, 2, 3, 4, 5])}
+    <p class="lead" style="margin-top:5mm">Hypothesis to check for each: a very long session or context, many review rounds, or repeated queue entries. Large coordination shares mean the change was mostly managed rather than written.</p>`);
+
+  if (adds) page("Merge queue", `${pct(adds - (qr.merged ?? 0), adds)} of queue entries left without merging`, `<div class="row"><div class="col">${hbar([
+      { label: "Merged", v: qr.merged ?? 0, c: INK }, { label: "Removed by hand", v: qr.manual ?? 0, c: VER },
+      { label: "Failed checks", v: (qr.failed_checks ?? 0), c: INK2 }, { label: "Merge conflict", v: qr.merge_conflict ?? 0, c: INK2 }, { label: "Checks timed out", v: qr.checks_timed_out ?? 0, c: INK2 },
+    ].filter((x) => x.v), n0)}<p class="lead">How ${n0(adds)} queue entries ended.</p></div>
+    <div class="col">${table(["Week", "Entries", "Merged", "By hand", "Failed", "Yield"], qWeeks.map((w) => [short(w.w), n0(w.adds), n0(w.merged), n0(w.manual), n0(w.failed), w.adds ? (w.merged / w.adds).toFixed(2) : "–"]), [1, 2, 3, 4, 5])}</div></div>`);
+
+  if (ciTot) page("CI", "Runner time by outcome", `<div class="row"><div class="col">${hbar(Object.entries(ciB).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })), (v) => n0(v) + " h")}
+     <p class="lead">Runner hours estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
+    <div class="col"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
+     ${fleetDays.usd ? `<h2>Fleet cost</h2><p>The self-hosted fleet cost ${usd(fleetDays.usd)} in the days its price is known. With a fixed-price fleet, wasted runs raise the wait for every other job, not the bill.</p>` : ""}</div></div>`);
+
+  page("Method and limits", "How these numbers were made", `<div class="row"><div class="col">${table(["Step", "How"], [
+      ["Agent calls", "Local agent logs (agentsview or Yamazumi's parsers) and native OpenTelemetry. Each call counted once."],
+      ["Attribution", "Branch, orchestrator dispatch, worktree, session, coordination, unattributed. Nothing is dropped; work after a PR closed is not charged to it."],
+      ["Cost", "Tokens × published list prices: API-equivalent, not a subscription bill. Reasoning tokens are part of output."],
+      ["Outcomes", `GitHub pull requests and merge-queue events as of ${day(lastDay)}. Promotion PRs are not changes.`],
+      ["CI", "Every workflow run; jobs from a deterministic sample of runs."],
+    ])}</div><div class="col"><h2>Limits</h2><p>${n0(out.unpriced)} calls from models without a published price are excluded from dollar figures, not counted as zero. Session matches are approximate for long sessions that touch several PRs. Open PRs may still merge. Runner hours are estimates.</p>
+    <h2>Reproduce</h2><p>Open source: github.com/Xipher-Labs/yamazumi. This report contains aggregates only; raw logs stay on the machine that produced them.</p></div></div>`);
+
+  const blocks = [0, 1, 0, 0, 0, 2, 2, 0, 2, 2, 2, 0, 2, 2, 2, 2].map((k) => `<i class="${["e", "v", ""][k]}"></i>`).join("");
+  const logo = existsSync(ASSETS + "logo-claro.svg") ? readFileSync(ASSETS + "logo-claro.svg", "utf8") : "<b>yamazumi</b>";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(o.title ?? `Agentic delivery report · ${name}`)}</title><style>
+@font-face{font-family:Ship;src:${font("ShipporiMincho-Regular.ttf")}}@font-face{font-family:Plus;src:${font("MPLUS1p-Regular.ttf")}}@font-face{font-family:Mid;src:${font("MPLUS1p-Medium.ttf")}}
+@page{size:297mm 198mm;margin:0}*{box-sizing:border-box;margin:0;padding:0}body{font-family:Plus,sans-serif;color:${INK};background:${IVORY}}
+.page{width:297mm;height:198mm;padding:16mm 20mm 14mm;page-break-after:always;position:relative;background:${IVORY};overflow:hidden}
+header{display:flex;justify-content:space-between;font-size:9.5pt;color:${SEC};margin-bottom:9mm}
+h1{font-family:Ship,serif;font-weight:400;font-size:30pt;line-height:1.15;margin-bottom:7mm}h2{font-family:Mid;font-weight:400;font-size:11pt;margin:5mm 0 2mm}
+p{font-size:10.5pt;line-height:1.6;color:${SEC}}.lead{max-width:160mm;margin-bottom:5mm}
+.lbl{font-family:Plus;font-size:12px;fill:${SEC}}.val{font-family:Mid;font-size:12px;fill:${INK}}
+.row{display:flex;gap:12mm}.col{flex:1;min-width:0}.col.narrow{flex:.7}
+.kpis{display:flex;border-top:1px solid ${LINE};margin-top:7mm;padding-top:5mm}.kpis.flat{border:0;margin:0;padding:0}.kpi{flex:1}
+.k,.kpi .k{font-size:9.5pt;color:${SEC}}.kpi .v{font-family:Ship;font-size:21pt;margin-top:1mm}.kpi .n{font-size:8.5pt;color:${SEC};margin-top:1mm}
+.big{font-family:Ship;font-size:54pt;line-height:1;margin:3mm 0}
+table{border-collapse:collapse;font-size:9.5pt;width:100%}th{font-family:Mid;font-weight:400;text-align:left;color:${SEC};border-bottom:1px solid ${LINE};padding:2mm 2mm 2mm 0}
+td{padding:1.6mm 2mm 1.6mm 0;border-bottom:1px solid #ECEBE4}td.r,th.r{white-space:nowrap}.r{text-align:right}
+.find{border-left:3px solid ${VER};padding-left:4mm;margin-bottom:5mm;font-size:10pt;line-height:1.55;color:${SEC}}.find b{font-family:Mid;font-weight:400;display:block;font-size:11pt;margin-bottom:1mm;color:${INK}}
+.legend{display:flex;gap:7mm;font-size:9.5pt;color:${SEC};margin:2mm 0 5mm}.legend i{display:inline-block;width:3mm;height:3mm;margin-right:2mm}
+.cover h1{font-size:44pt;margin-top:24mm}.logo svg{height:15mm;width:auto}
+.blocks{position:absolute;right:22mm;bottom:22mm;display:grid;grid-template-columns:repeat(4,15mm);gap:3mm}.blocks i{display:block;width:15mm;height:15mm;border-radius:1.2mm;background:${INK}}.blocks i.e{background:transparent}.blocks i.v{background:${VER}}
+.foot{position:absolute;bottom:9mm;left:20mm;right:20mm;font-size:8pt;color:${SEC};display:flex;justify-content:space-between}
+</style></head><body>
+<section class="page cover"><div class="logo">${logo}</div><h1>${esc(o.title ?? "Agentic delivery report")}</h1>
+<p style="font-size:13pt">${esc(name)} · ${esc(day(o.from))} – ${esc(day(lastDay))}</p>
+<p style="margin-top:6mm;max-width:150mm">Every agent call, pull request, merge-queue entry and CI run in the period, including work that never shipped.</p>
+<div class="blocks">${blocks}</div><div class="foot"><span>Yamazumi · github.com/Xipher-Labs/yamazumi</span><span>Generated ${esc(day(new Date().toISOString()))}</span></div></section>
+${pages.join("\n")}</body></html>`;
+}
+
+const BROWSERS = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
+
+/** Prints an HTML file to PDF with a locally installed Chromium-based browser. */
+export function printPdf(htmlPath: string, pdfPath: string): void {
+  const bin = BROWSERS.find((b) => b && existsSync(b));
+  if (!bin) throw new Error(`usage: no Chrome, Chromium or Edge found for --pdf (set CHROME_PATH). Open ${htmlPath} in a browser and print it to PDF instead.`);
+  execFileSync(bin, ["--headless", "--disable-gpu", "--no-pdf-header-footer", `--print-to-pdf=${pdfPath}`, "file://" + htmlPath], { stdio: "ignore" });
+}

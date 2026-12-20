@@ -17,6 +17,8 @@ import { exportDevlake } from "./export-devlake.ts";
 import { compare, cutAfterPrs } from "./compare.ts";
 import { changesCsv, exportChanges } from "./export-changes.ts";
 import { serveLocalUi } from "./ui.ts";
+import { htmlReport, printPdf } from "./report-html.ts";
+import { resolve } from "node:path";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -57,6 +59,9 @@ const { values, positionals } = parseArgs({
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
     "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
     format: { type: "string", default: "csv" },       // export:changes: csv | json
+    html: { type: "string" },                           // report: write the print-ready HTML report here
+    pdf: { type: "string" },                            // report: also print it to PDF (needs Chrome/Chromium/Edge)
+    title: { type: "string" },                          // report: cover title
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
     teams: { type: "string", default: join(homedir(), ".config/yamazumi/teams.json") }, // breakdown: team mapping       // export:changes: csv | json
     "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
@@ -189,7 +194,14 @@ if (cmd === "attribute" || cmd === "report") {
     db.exec(`ATTACH '${values["github-db"]}' AS gh; INSERT OR REPLACE INTO prs SELECT * FROM gh.prs; DETACH gh;`);
   }
   if (cmd === "attribute") attribute(db, repo);
-  else {
+  else if (values.html || values.pdf) {
+    const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+    const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+    const htmlPath = resolve(values.html ?? values.pdf!.replace(/\.pdf$/i, "") + ".html");
+    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, teams, title: values.title, dimensions: values.by!.split(",") }));
+    console.error(`[report] ${htmlPath}`);
+    if (values.pdf) { printPdf(htmlPath, resolve(values.pdf)); console.error(`[report] ${resolve(values.pdf)}`); }
+  } else {
     const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : []);
     if (values.out) writeFileSync(values.out, md);
     console.log(md);

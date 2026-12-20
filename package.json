@@ -42,7 +42,13 @@
     "deploy/otel-collector.yaml",
     "deploy/.env.example",
     "deploy/grafana",
-    "NOTICE"
+    "NOTICE",
+    "web/assets/ShipporiMincho-Regular.ttf",
+    "web/assets/MPLUS1p-Regular.ttf",
+    "web/assets/MPLUS1p-Medium.ttf",
+    "web/assets/Shippori-OFL.txt",
+    "web/assets/MPLUS-OFL.txt",
+    "web/assets/logo-claro.svg"
   ],
   "publishConfig": {
     "access": "public",
