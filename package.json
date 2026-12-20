@@ -1,6 +1,6 @@
 {
   "name": "yamazumi",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Measure what agentic software delivery costs, per change that ships and stays.",
   "license": "MIT",

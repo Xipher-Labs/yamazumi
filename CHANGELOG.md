@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. Metric definition changes are
 always called out, because they change the numbers.
 
+## 0.3.0 — 2026-12-20
+
+- `init` and `up`: from a clone to a first report in two commands; config in
+  `~/.config/yamazumi/config.json` supplies the default repository.
+- `ci-cost`: CI wall-clock, runner and CPU hours (runner time × class vCPUs) and dollars.
+  GitHub-hosted jobs are priced per started minute; self-hosted jobs carry the fleet's cost
+  spread over CPU minutes, with idle capacity and utilization when the fleet's vCPUs are
+  declared. Also in the report (with GitHub billing reconciliation), MCP, data room and per-PR
+  CI cost.
+- Web reports: tier, area and executor filters, and the period's most expensive changes with
+  what they were, their rigor and why.
+- `alerts`: threshold rules with an optional webhook, also evaluated daily on the hub.
+- Data room: `trend.csv` (one row per month), and automatic monthly bundles on the hub
+  (`--dataroom-dir`).
+- MCP tools: `ci_cost`, `monthly_trend`, `delivery_alerts`.
+
 ## 0.2.0 — 2026-12-20
 
 - `yamazumi mcp`: Model Context Protocol server over stdio with read-only tools

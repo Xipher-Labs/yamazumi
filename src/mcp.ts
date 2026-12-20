@@ -12,6 +12,8 @@ import { compare, cutAfterPrs } from "./compare.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
+import { monthlyTrend } from "./dataroom.ts";
+import { alertText, DEFAULT_RULES, evaluate, metricsFor } from "./alerts.ts";
 
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; teams: Teams; version: string };
@@ -70,6 +72,20 @@ const TOOLS: Tool[] = [
       return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
   },
   {
+    name: "monthly_trend", title: "Monthly trend",
+    description: "One row per month: merged changes, agent spend, cost per merged change and its P50/P90/P99, overhead, share that did not merge, CI dollars, merge-queue entries and yield. CSV.",
+    inputSchema: { type: "object", properties: { ...repoProp } },
+    run: (a, c) => ({ text: monthlyTrend(c.db, repoOf(a, c), c.prices, { fleet: c.fleet, classes: c.classes }) }),
+  },
+  {
+    name: "delivery_alerts", title: "Delivery alerts",
+    description: "Evaluates alert rules over the last N days (default 7): attribution invariants failing, share of spend that did not merge above 30%, CI failure share above 20%, merge-queue yield below 0.6, unless custom rules are given.",
+    inputSchema: { type: "object", properties: { ...repoProp, days: { type: "number" }, rules: { type: "array", items: { type: "object" } } } },
+    run: (a, c) => { const repo = repoOf(a, c), days = Number(a.days ?? 7), to = daysAgo(-1), from = daysAgo(days);
+      const found = evaluate(metricsFor(c.db, repo, c.prices, from, to, { fleet: c.fleet, classes: c.classes }), a.rules ?? DEFAULT_RULES);
+      return { text: alertText(repo, from, to, found), data: found }; },
+  },
+  {
     name: "explain_change", title: "Explain a change's cost",
     description: "Why one pull request cost what it cost: direct vs coordination, the sessions that paid for it, token mix (cache reads/writes, output) and drivers such as long contexts, review rounds, queue re-entries, size or time open.",
     inputSchema: { type: "object", properties: { ...repoProp, pr: { type: "number", description: "Pull request number" } }, required: ["pr"] },
@@ -108,7 +124,7 @@ export function serveMcp(ctx: Omit<Ctx, "version">) {
     switch (m.method) {
       case "initialize":
         return reply({ protocolVersion: c.version, capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "yamazumi", title: "Yamazumi", version: "0.1.0" },
+          serverInfo: { name: "yamazumi", title: "Yamazumi", version: "0.3.0" },
           instructions: "Yamazumi measures agentic software delivery: what each change cost in agent tokens, where spend went (merged, open, closed, no PR), why expensive changes cost more, CI and merge-queue waste. Call delivery_summary first, then cost_by_dimension, most_expensive_changes and explain_change. Dollars are API-equivalent list prices, not a subscription bill." });
       case "ping": return reply({});
       case "tools/list":

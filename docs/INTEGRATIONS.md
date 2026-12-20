@@ -14,6 +14,9 @@ local ledger. The tools are read-only:
 | `explain_change` | Why one PR cost what it cost |
 | `attribution_checks` | Invariants and anomalies |
 | `compare_before_after` | Same-length windows around a change |
+| `ci_cost` | CI time and money by week, runner class and workflow |
+| `monthly_trend` | One row per month (CSV) |
+| `delivery_alerts` | Alert rules over the last days |
 
 Claude Code:
 
@@ -83,3 +86,35 @@ closed month's bundle automatically (checked every 6 hours, written once). `yama
 export:trend` prints the monthly trend on its own.
 
 Aggregates only: no prompts, code, transcripts or session contents leave the ledger.
+
+## Alerts
+
+`yamazumi alerts` evaluates rules over the last days and exits with status 3 when any fires.
+`--send` posts the text to a webhook (Slack-compatible `{"text": ...}`). A hub with a webhook
+configured checks once a day. Rules live in `~/.config/yamazumi/alerts.json`:
+
+```json
+{
+  "days": 7,
+  "webhook": "https://hooks.slack.com/services/...",
+  "rules": [
+    { "metric": "p90_cost_per_change_usd", "above": 40 },
+    { "metric": "ci_failed_share", "above": 0.2 },
+    { "metric": "not_merged_share", "above": 0.3 },
+    { "metric": "queue_yield", "below": 0.6 },
+    { "metric": "invariant_failures", "above": 0 }
+  ]
+}
+```
+
+Metrics:
+- `cost_per_merged_change_usd`;
+- `p50_cost_per_change_usd` and `p90_cost_per_change_usd`;
+- `not_merged_share`;
+- `overhead`;
+- `ci_failed_share`;
+- `queue_yield`;
+- `invariant_failures`.
+
+Without a file, the defaults are: invariants failing, not-merged share above 30%, CI failure
+share above 20%, and queue yield below 0.6.

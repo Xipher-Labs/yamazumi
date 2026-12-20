@@ -48,30 +48,28 @@ machine. [agentsview](https://github.com/kenn-io/agentsview) is optional and rec
 it adds 50+ agents.
 
 ```bash
-npm install -g yamazumi            # or run any command with: npx yamazumi <command>
+npm install -g yamazumi             # or prefix any command with: npx yamazumi
 
-yamazumi collect   --repo owner/name   # agent usage, OTel, GitHub PRs, CI runs, billing
-yamazumi attribute --repo owner/name   # charge calls to pull requests
-yamazumi report    --repo owner/name --out report.md
-yamazumi report    --repo owner/name --html report.html --pdf report.pdf   # print-ready report
-yamazumi breakdown --repo owner/name --by tier,area,executor,size        # cost per change by dimension
-yamazumi ui        --repo owner/name   # web report on http://127.0.0.1:8788
+cd your-repo
+yamazumi init                       # detects the repo, GitHub access and agent logs
+yamazumi up                         # collect, attribute, check, write yamazumi-report.html
+yamazumi explain --pr 123           # why one change cost what it cost
+yamazumi ui                         # web report on http://127.0.0.1:8788
 ```
 
-The package has no dependencies. From a clone, `node src/cli.ts <command>` runs the
-TypeScript sources directly (Node's built-in type stripping and `node:sqlite`).
-Everything stays on your machine. Agent transcripts and the database never leave it.
+No dependencies, and everything stays on your machine: agent transcripts and the database never
+leave it. No real data yet? `yamazumi demo` builds a synthetic company to explore.
 
-## Agents and data rooms
-
-- **MCP server:** `yamazumi mcp` lets Claude Code, Codex, Cursor or any MCP client ask for cost
-  per change, outliers, explanations, checks and before/after comparisons.
-- **Agent skill:** `integrations/skills/yamazumi/SKILL.md`.
-- **Data room:** `yamazumi export:dataroom --out dir` writes a verifiable bundle: report PDF,
-  metrics.json, changes.csv, checks, methodology, and a SHA-256 manifest.
-- **Try it:** `yamazumi demo` builds a synthetic ledger to explore all of it.
-
-See [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+| Command | What it does |
+|---|---|
+| `breakdown --by tier,area,executor,size,team` | Cost per change by any dimension, with weekly P50/P90/P99 |
+| `ci-cost` | CI wall-clock, runner and CPU hours, and dollars by week, runner class and workflow |
+| `compare --cut <time>` | Before/after a process or CI change |
+| `check` | Attribution invariants and anomaly detectors |
+| `alerts [--send]` | Threshold rules over the last days, optionally posted to a webhook |
+| `report --html r.html --pdf r.pdf` | Print-ready report |
+| `export:dataroom --out dir` | Verifiable data-room bundle |
+| `mcp` | MCP server for Claude Code, Codex, Cursor |
 
 ## Teams
 

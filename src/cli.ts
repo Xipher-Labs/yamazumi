@@ -26,6 +26,7 @@ import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
+import { alertText, DEFAULT_RULES, evaluate, metricsFor, sendWebhook, type AlertConfig } from "./alerts.ts";
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -78,7 +79,9 @@ const { values, positionals } = parseArgs({
     "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
     "span-hours": { type: "string", default: "24" },    // compare: window length on each side
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
-    "dataroom-dir": { type: "string" },                // hub: write each closed month's data-room bundle here
+    "dataroom-dir": { type: "string" },
+    alerts: { type: "string", default: join(homedir(), ".config/yamazumi/alerts.json") }, // alert rules and optional webhook
+    send: { type: "boolean", default: false },          // alerts: post to the configured webhook                // hub: write each closed month's data-room bundle here
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
@@ -103,7 +106,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | ci-cost | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -197,6 +200,18 @@ if (cmd === "hub" && sub === "serve") {
   };
   const changes = values.repo ? () => uiRows(db, values.repo!, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }) : undefined;
   serveHub(db, values.members!, values.host!, Number(values.port), recompute, changes);
+  // Daily alerts to the configured webhook (only when ~/.config/yamazumi/alerts.json has one).
+  const alertCfg: AlertConfig = existsSync(values.alerts!) ? JSON.parse(readFileSync(values.alerts!, "utf8")) : {};
+  if (alertCfg.webhook && values.repo) {
+    const daily = async () => {
+      try {
+        const days = alertCfg.days ?? 7, to = new Date(Date.now() + 864e5).toISOString().slice(0, 10), from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+        const found = evaluate(metricsFor(db, values.repo!, values.prices!, from, to, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes }), alertCfg.rules ?? DEFAULT_RULES);
+        if (found.length) await sendWebhook(alertCfg.webhook!, alertText(values.repo!, from, to, found));
+      } catch (e) { console.error("[hub] alerts failed", (e as Error).message); }
+    };
+    setInterval(daily, 24 * 3600e3);
+  }
   // Monthly data-room bundles: after a month closes, export it once into <dataroom-dir>/YYYY-MM.
   if (values["dataroom-dir"] && values.repo) {
     const monthly = () => {
@@ -301,6 +316,16 @@ if (cmd === "export:dataroom") {
 }
 if (cmd === "ci-cost") {
   console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));
+}
+if (cmd === "alerts") {
+  const cfg: AlertConfig = existsSync(values.alerts!) ? JSON.parse(readFileSync(values.alerts!, "utf8")) : {};
+  const days = cfg.days ?? 7, to = new Date(Date.now() + 864e5).toISOString().slice(0, 10), from = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const values_ = metricsFor(db, repo, values.prices!, from, to, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes });
+  const found = evaluate(values_, cfg.rules ?? DEFAULT_RULES);
+  const text = alertText(repo, from, to, found);
+  console.log(text);
+  if (values.send && cfg.webhook && found.length) { await sendWebhook(cfg.webhook, text); console.error("[alerts] sent to the webhook"); }
+  if (found.length) process.exitCode = 3;
 }
 if (cmd === "export:trend") {
   const { monthlyTrend } = await import("./dataroom.ts");
