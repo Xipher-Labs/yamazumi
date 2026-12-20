@@ -88,16 +88,24 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
 | Deployment | Self-hosted for v0. Workspaces stay in the data model so a hosted option remains possible later |
 | Public repository | `Xipher-Labs/yamazumi`, public and open source since 2026-12-20 (transferred from `f0x1777`) |
 
-## Next (as of 2026-12-20)
+## Next (as of 2026-12-20, evening)
 
-1. Publish 0.2.0 to npm (owner: `npm publish --otp=…`; the account requires 2FA).
-2. Pick and connect a domain for the landing (yamazumi.dev is available).
-3. Attribution coverage. About half of merged changes have no direct spend; most of it comes
-   from coordination. Next steps:
-   - adopt the `Agent-Session` commit trailer in the reference codebase;
-   - use per-message branch and cwd once agentsview PR #4165 lands.
-4. Web reports: dimension filters (tier, area, team) and the change's "why" in the side panel.
-5. Hub: scheduled weekly and monthly data-room exports (`export:dataroom`) and a trend.csv
-   across months.
-6. Host CPU for the CI fleet (Prometheus/node_exporter) in the CI section and in `compare`.
-7. Before/after: measure the merge-queue policy and CI fixes with at least a week per side.
+Done in 0.3.0:
+- `init` and `up`;
+- CI cost (time, CPU, money);
+- web filters and the costliest changes;
+- alerts;
+- monthly data-room bundles and `trend.csv`;
+- incremental GitHub sync;
+- merge-queue health.
+
+Next:
+1. Publish 0.3.0 to npm (owner, 2FA) and connect a domain.
+2. Attribution coverage. About half of merged changes have no direct spend:
+   - adopt the `Agent-Session` commit trailer;
+   - use per-message branch once agentsview #4165 lands.
+3. Confirm the real vCPUs of each runner class and of the fleet, to get exact CPU hours, idle
+   capacity and utilization.
+4. Per-test failure ranking for merge_group: read failed-job logs for the sampled runs.
+5. Host CPU (Prometheus/node_exporter) next to job-duration inflation.
+6. Before/after: the merge-queue policy and CI fixes, with at least a week per side.
