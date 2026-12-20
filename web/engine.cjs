@@ -23,6 +23,8 @@ const Reports=(()=>{
  }
  const prev=p=>period(day(p.start,-1),p.kind),next=p=>period(day(p.end,1),p.kind)
  const fields=['id','date','repo','direct_usd','coordination_usd','tokens','minutes','status']
+ // Optional descriptive fields (JSON only): kept as plain text, shown with textContent.
+ const extras={tier:40,area:40,executor:40,title:140,why:400}
  function validate(input){
   if(!Array.isArray(input)||input.length===0)throw Error('The source must contain at least one change.')
   const keys=new Set()
@@ -42,7 +44,9 @@ const Reports=(()=>{
    }
    const tokens=num('tokens')
    if(!Number.isSafeInteger(tokens))err('Tokens must be integers.')
-   return {id,date,repo,direct_usd:num('direct_usd'),coordination_usd:num('coordination_usd'),tokens,minutes:num('minutes'),status}
+   const row={id,date,repo,direct_usd:num('direct_usd'),coordination_usd:num('coordination_usd'),tokens,minutes:num('minutes'),status}
+   for(const [k,max] of Object.entries(extras))if(typeof x[k]==='string'&&x[k].trim())row[k]=x[k].trim().slice(0,max)
+   return row
   }).sort((a,b)=>a.date.localeCompare(b.date))
  }
  function parse(s){

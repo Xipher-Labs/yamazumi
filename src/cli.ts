@@ -16,7 +16,7 @@ import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
 import { compare, cutAfterPrs } from "./compare.ts";
 import { changesCsv, exportChanges } from "./export-changes.ts";
-import { serveLocalUi } from "./ui.ts";
+import { serveLocalUi, uiRows } from "./ui.ts";
 import { htmlReport, printPdf } from "./report-html.ts";
 import { resolve } from "node:path";
 import { checksMarkdown, runChecks } from "./checks.ts";
@@ -24,6 +24,8 @@ import { serveMcp } from "./mcp.ts";
 import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
+import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
+import { outcomes, sumOf } from "./outcomes.ts";
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -89,6 +91,12 @@ process.on("uncaughtException", (e: any) => {
 // CI fleet periods (fixed self-hosted cost) and runner classes (vCPUs, hosted per-minute price)
 const ciCfg: { periods?: any[]; classes?: any[] } = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")) : {};
 
+// ~/.config/yamazumi/config.json (written by `yamazumi init`) supplies the default repository.
+const userConfig = loadConfig();
+if (!values.repo && userConfig.repo) values.repo = userConfig.repo;
+if (userConfig.agentsviewDb && values["agentsview-db"] === join(homedir(), ".agentsview/sessions.db")) values["agentsview-db"] = userConfig.agentsviewDb;
+if (userConfig.db && values.db === join(homedir(), ".local/share/yamazumi/metrics.db")) values.db = userConfig.db;
+
 const cmd = positionals[0];
 const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
@@ -99,11 +107,20 @@ if (!cmd) {
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
   yamazumi hub add-member <name>
+  yamazumi init                               detect repo, GitHub access and agent logs
+  yamazumi up                                 collect, attribute, check and write the report
   yamazumi demo                               synthetic ledger (another-boring-company/checkout) to try everything
   yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`);
   process.exit(1);
 }
 
+// ------------------------------------------------------------------ setup
+if (cmd === "init") {
+  const d = detect(values.repo);
+  if (d.repo) writeConfig(d.config);
+  console.log(initReport(d));
+  if (!d.repo) process.exit(1);
+} else
 // ------------------------------------------------------------------ synthetic demo ledger
 if (cmd === "demo") {
   const dbPath = values.db === join(homedir(), ".local/share/yamazumi/metrics.db") ? join(homedir(), ".local/share/yamazumi/demo.db") : values.db!;
@@ -177,7 +194,7 @@ if (cmd === "hub" && sub === "serve") {
       } catch (e) { console.error("[hub] recompute failed", e); }
     }, 60_000);
   };
-  const changes = values.repo ? () => exportChanges(db, values.repo!, values.prices!, { windowDays: Number(values["window-days"]) }) : undefined;
+  const changes = values.repo ? () => uiRows(db, values.repo!, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }) : undefined;
   serveHub(db, values.members!, values.host!, Number(values.port), recompute, changes);
 } else {
 const repo = values.repo;
@@ -186,7 +203,8 @@ const agentRun = cmd === "agent" && sub === "run";
 // auto: agentsview when its archive exists (more agents, verified identical token counts),
 // otherwise Yamazumi's own Claude Code / Codex parsers.
 if (values.collector === "auto") values.collector = existsSync(values["agentsview-db"]!) ? "agentsview" : "native";
-const collectAll = cmd === "collect" || agentRun;
+const up = cmd === "up";
+const collectAll = cmd === "collect" || agentRun || up;
 
 if (cmd === "collect:agentsview" || (collectAll && values.collector === "agentsview")) {
   collectAgentsview(db, values["agentsview-db"]!, repo);
@@ -205,14 +223,14 @@ if (collectAll || cmd === "collect:otel") {
 if (collectAll || cmd === "collect:orca") {
   collectOrca(db, values["orca-dir"]!);
 }
-if (cmd === "collect" || cmd === "collect:github") {
+if (cmd === "collect" || up || cmd === "collect:github") {
   await collectGithub(db, repo, values.since!);
 }
-if (cmd === "collect" || cmd === "collect:ci") {
+if (cmd === "collect" || up || cmd === "collect:ci") {
   const since = values["ci-since"] ?? new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
-  await collectCi(db, repo, { since, jobSample: Number(values["ci-job-sample"]), reserve: Number(values.reserve) });
+  await collectCi(db, repo, { since, jobSample: up ? Math.max(Number(values["ci-job-sample"]), 25) : Number(values["ci-job-sample"]), reserve: Number(values.reserve) });
 }
-if (cmd === "collect" || cmd === "collect:billing") {
+if (cmd === "collect" || up || cmd === "collect:billing") {
   await collectBilling(db, repo);
 }
 if (cmd === "attribute" || cmd === "report") {
@@ -272,12 +290,32 @@ if (cmd === "check") {
   console.log(checksMarkdown(findings));
   if (findings.some((f) => f.kind === "invariant" && !f.ok)) process.exit(2);
 }
+if (up) {
+  attribute(db, repo);
+  const findings = runChecks(db, repo, values.prices!);
+  const out = resolve(values.html ?? "yamazumi-report.html");
+  const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+  writeFileSync(out, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") }));
+  const o = outcomes(db, repo, values.prices!, values.from!, values.to!);
+  const merged = sumOf(o, ":merged");
+  const top = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes })
+    .filter((c) => c.status !== "discarded").sort((a, b) => b.agent_usd - a.agent_usd).slice(0, 3);
+  const usd = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const failed = findings.filter((f) => f.kind === "invariant" && !f.ok);
+  console.log([``, `${repo}, ${values.from} to ${values.to}`,
+    `  Agent spend        ${usd(o.total)} (API-equivalent) for ${o.merged} merged PRs`,
+    `  Per merged change  ${o.merged ? usd(o.total / o.merged) : "–"}`,
+    `  Did not merge      ${o.total ? ((100 * (o.total - merged)) / o.total).toFixed(1) : "0"}% of spend (open, closed, reverted, no PR)`,
+    `  Most expensive     ${top.map((c) => `#${c.number} ${usd(c.agent_usd)}`).join(" · ") || "–"}`,
+    `  Checks             ${failed.length ? `${failed.length} invariant(s) FAILED: ${failed.map((f) => f.check).join("; ")}` : "all invariants passed"}`,
+    ``, `Report: ${out}`, `Next: yamazumi explain --pr <number> · yamazumi ui · yamazumi mcp`].join("\n"));
+}
 if (cmd === "explain") {
   if (!values.pr) throw new Error("usage: yamazumi explain --repo owner/name --pr <number>");
   console.log(explainMarkdown(explainChange(db, repo, Number(values.pr), values.prices!)));
 }
 if (cmd === "ui") {
-  serveLocalUi(() => exportChanges(db, repo, values.prices!, { windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));
+  serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));
 }
 if (cmd === "compare") {
   const cut = values.cut ?? (values["cut-after-prs"] ? cutAfterPrs(db, repo, values["cut-after-prs"].split(",").map(Number)) : undefined);

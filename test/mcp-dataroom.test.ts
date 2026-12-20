@@ -44,3 +44,19 @@ test("the data-room bundle's manifest hashes match its files", () => {
   for (const [file, hash] of Object.entries(manifest.files)) assert.equal(createHash("sha256").update(readFileSync(join(out, file))).digest("hex"), hash, file);
   assert.ok(!("report.pdf" in manifest.files));
 });
+
+test("init detects the repository from the git remote and writes config to HOME", async () => {
+  const { repoFromRemote } = await import("../src/setup.ts");
+  assert.equal(repoFromRemote("git@github.com:acme/app.git"), "acme/app");
+  assert.equal(repoFromRemote("https://github.com/acme/app"), "acme/app");
+  assert.equal(repoFromRemote("https://gitlab.com/acme/app.git"), null);
+  const home = mkdtempSync(join(tmpdir(), "yz-home-"));
+  const work = mkdtempSync(join(tmpdir(), "yz-work-"));
+  execFileSync("git", ["init", "-q"], { cwd: work });
+  execFileSync("git", ["remote", "add", "origin", "git@github.com:acme/app.git"], { cwd: work });
+  const cli = new URL("../src/cli.ts", import.meta.url).pathname;
+  let out = "";
+  try { out = execFileSync(process.execPath, [cli, "init"], { cwd: work, env: { ...process.env, HOME: home, NODE_NO_WARNINGS: "1", GITHUB_TOKEN: "test" } }).toString(); } catch (e: any) { out = String(e.stdout); }
+  assert.match(out, /GitHub repository: acme\/app/);
+  assert.equal(JSON.parse(readFileSync(join(home, ".config/yamazumi/config.json"), "utf8")).repo, "acme/app");
+});

@@ -7,12 +7,17 @@ function activateDashboard(){
  const percent=n=>n==null?'—':(n*100).toLocaleString('en-US',{maximumFractionDigits:1})+'%'
  const integer=n=>n.toLocaleString('en-US',{maximumFractionDigits:1}),usd=n=>'USD '+price(n)
  const select=node('repo'),picker=node('when'),freq=node('freq'),artwork=node('series')
+ const dims=[['tier','dimTier','All tiers','Tier '],['area','dimArea','All areas',''],['executor','dimExecutor','All executors','']]
  let anchor,all,chosen,asOf,demo,current,summary,values=[],cursor=-1,live=false,frame=0
  const text=(id,s)=>node(id).textContent=s
  const add=(parent,tag,value)=>{const child=document.createElement(tag);child.textContent=value;parent.appendChild(child);return child}
  function setSource(rows,date,isDemo){
   all=rows;asOf=date;demo=isDemo
   select.replaceChildren(new Option('All repositories',''),...[...new Set(all.map(x=>x.repo))].sort().map(s=>new Option(s,s)))
+  for(const [k,id,label,prefix] of dims){
+   const values=[...new Set(all.map(x=>x[k]).filter(Boolean))].sort()
+   node(id).replaceChildren(new Option(label,''),...values.map(v=>new Option(prefix+v,v)));node(id).hidden=values.length<2
+  }
   text('sourceText',(demo?'Simulated data':all===data?'Synced source':'Local file')+'  /  As of '+dateText(asOf))
   freq.value='month';picker.max=asOf;picker.min=all[0].date
   let last=R.history(all,'month',asOf)
@@ -52,7 +57,7 @@ function activateDashboard(){
   frame=requestAnimationFrame(play)
  }
  function refresh(){
-  chosen=all.filter(r=>!select.value||r.repo===select.value)
+  chosen=all.filter(r=>(!select.value||r.repo===select.value)&&dims.every(([k,id])=>!node(id).value||r[k]===node(id).value))
   const lastClosed=R.history(chosen,freq.value,asOf).filter(p=>p.state==='Closed').at(-1)
   node('closed').disabled=!lastClosed||lastClosed.start===current.start
   node('closed').onclick=()=>{if(lastClosed){current=lastClosed;anchor=current.end;refresh()}}
@@ -84,6 +89,9 @@ function activateDashboard(){
    for(const cell of [dateText(v.start)+(v.start===v.end?'':' – '+dateText(v.end)),integer(v.count),integer(v.tokens),price(v.cost)])add(tr,'td',cell)
    tr.onpointerenter=()=>point(i);tr.onclick=()=>point(i)
   }
+  const costly=chosen.filter(r=>r.title&&r.date>=s.start&&r.date<=s.end&&r.date<=asOf&&r.status!=='discarded').sort((a,b)=>(b.direct_usd+b.coordination_usd)-(a.direct_usd+a.coordination_usd)).slice(0,8)
+  node('costly').hidden=!costly.length;node('costlyRows').replaceChildren()
+  for(const r of costly){const tr=add(node('costlyRows'),'tr','');for(const cell of [r.id.replace(/^pr-/,'#'),r.title,[r.tier&&'Tier '+r.tier,r.area].filter(Boolean).join(' · ')||'—',usd(r.direct_usd+r.coordination_usd),r.why||'—'])add(tr,'td',cell)}
   point(values.findIndex(x=>x.cost===Math.max(...values.map(v=>v.cost))));reveal()
  }
  artwork.onpointermove=e=>{const b=artwork.getBoundingClientRect(),w=artwork.width/2;point(Math.floor(((e.clientX-b.left)*w/b.width-48)/(w-80)*values.length))}
@@ -93,6 +101,7 @@ function activateDashboard(){
  picker.onchange=()=>{if(picker.value&&picker.validity.valid){anchor=picker.value;current=R.period(anchor,freq.value);refresh()}else picker.value=anchor}
  freq.onchange=()=>{anchor=picker.value;current=R.period(anchor,freq.value);refresh()}
  select.onchange=refresh
+ for(const [,id] of dims)node(id).onchange=refresh
  const setup=node('setup')
  function mode(cal){
   node('sourceList').hidden=cal;node('timetable').hidden=!cal

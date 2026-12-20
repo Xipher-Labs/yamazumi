@@ -101,3 +101,6 @@ body:has(#setup[open]){overflow:hidden}
 @media(min-width:821px) and (max-width:1050px){nav{gap:17px;font-size:14px}nav .btn{padding-inline:12px}}
 
 @media print{#reports canvas{print-color-adjust:exact;-webkit-print-color-adjust:exact}}
+
+#costly{margin:2.2rem 0 1rem}#costly h2{font:400 1.4rem Ship,serif;margin-bottom:.8rem}#costly td{vertical-align:top;font-size:.9rem}#costly td:nth-child(5){color:var(--sub,#535974)}
+#costly .scroller{max-height:none;overflow:visible}#costly table{width:100%}#costly th,#costly td{text-align:left;white-space:normal;padding-right:1rem}#costly th:nth-child(4),#costly td:nth-child(4){text-align:right;white-space:nowrap}#costly td:first-child,#costly td:nth-child(3){white-space:nowrap}
