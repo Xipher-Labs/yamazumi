@@ -10,6 +10,7 @@ import { changeDetails, dimension, type ChangeDetail, type Teams } from "./break
 import { explainChange, weeklyPercentiles, weeklyCiFailure } from "./explain.ts";
 import { runChecks } from "./checks.ts";
 import type { FleetPeriod } from "./report.ts";
+import { ciCost, type RunnerClass } from "./ci-cost.ts";
 
 const ASSETS = new URL("../web/assets/", import.meta.url).pathname;
 const INK = "#151B46", VER = "#ED4824", SEC = "#535974", IVORY = "#FAF9F4", LINE = "#D9D8D0", INK2 = "#5A6090", INK3 = "#A9ACC6";
@@ -77,7 +78,7 @@ function dimTable(changes: ChangeDetail[], by: string, teams: Teams): string {
   return table([by[0].toUpperCase() + by.slice(1), "Changes", "Median USD", "P90 USD"], rows.map(([k, cs]) => [k, n0(cs.length), m(q(cs.map((c) => c.agent_usd), 0.5)), m(q(cs.map((c) => c.agent_usd), 0.9))]), [1, 2, 3]);
 }
 
-export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; teams?: Teams; title?: string; dimensions?: string[] };
+export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; teams?: Teams; title?: string; dimensions?: string[] };
 
 export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): string {
   const name = repo.split("/")[1];
@@ -125,7 +126,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
 
   // Per change
   let changes: ChangeDetail[] = [];
-  try { changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet }).filter((c) => c.status !== "discarded"); } catch { /* no attribution */ }
+  try { changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet, classes: o.classes }).filter((c) => c.status !== "discarded"); } catch { /* no attribution */ }
   const dims = (o.dimensions ?? ["tier", "executor", "size"]).filter((d) => { try { const k = dimension(d, o.teams); return new Set(changes.map(k)).size > 1; } catch { return false; } });
 
   const head = (k: string, n: number) => `<header><span>${esc(k)}</span><span>${String(n).padStart(2, "0")}</span></header>`;
@@ -200,6 +201,16 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
      <p class="lead">Runner hours estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
     <div class="col"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
      ${fleetDays.usd ? `<h2>Fleet cost</h2><p>The self-hosted fleet cost ${usd(fleetDays.usd)} in the days its price is known. With a fixed-price fleet, wasted runs raise the wait for every other job, not the bill.</p>` : ""}</div></div>`);
+  const ciModel = runs ? ciCost(db, repo, o.from, o.to, { periods: o.fleet, classes: o.classes }) : null;
+  if (ciModel && ciModel.byWeek.length) {
+    const tot = ciModel.byWeek.reduce((a, r) => ({ runs: a.runs + r.runs, wall: a.wall + r.wallHours, runner: a.runner + r.runnerHours, cpu: a.cpu + r.cpuHours, hosted: a.hosted + r.hostedUsd, self: a.self + r.selfHostedUsd, waste: a.waste + r.failedUsd + r.cancelledUsd }),
+      { runs: 0, wall: 0, runner: 0, cpu: 0, hosted: 0, self: 0, waste: 0 });
+    const billed = db.prepare(`SELECT sum(gross_usd) g, sum(net_usd) n FROM billing_usage WHERE repo = ? AND product = 'actions' AND sku LIKE 'Actions %' AND sku <> 'Actions storage' AND month BETWEEN substr(?, 1, 7) AND substr(?, 1, 7)`).get(name, o.from, lastDay) as any;
+    page("CI cost", "What CI cost, in time and money", `<div class="kpis flat">${kpi("Wall-clock hours", n0(tot.wall), "run start to finish, waits included")}${kpi("Runner hours", n0(tot.runner), "job time on runners")}${kpi("CPU hours", n0(tot.cpu), "runner time × vCPUs")}${kpi("CI USD", usd(tot.hosted + tot.self), `GitHub-hosted ${usd(tot.hosted)} · self-hosted ${usd(tot.self)}`)}${kpi("Failed or cancelled", usd(tot.waste), pct(tot.waste, tot.hosted + tot.self) + " of CI cost")}</div>
+      <div class="row" style="margin-top:6mm"><div class="col compact">${table(["Week", "Runs", "Wall h", "Runner h", "CPU h", "Hosted USD", "Self-hosted USD"], ciModel.byWeek.map((r) => [short(r.key), n0(r.runs), n0(r.wallHours), n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd, 2), usd(r.selfHostedUsd, 2)]), [1, 2, 3, 4, 5, 6])}</div>
+      <div class="col compact">${table(["Runner class", "Runner h", "CPU h", "USD"], ciModel.byClass.slice(0, 7).map((r) => [r.key, n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd + r.selfHostedUsd, 2)]), [1, 2, 3])}
+      <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU hours." : ""}</p></div></div>`);
+  }
 
   const checks = runChecks(db, repo, o.prices);
   page("Checks", "Attribution checks run on this data", `<p class="lead">Invariants must always hold; a failure means the numbers are wrong. Anomalies are patterns that have hidden misattribution before; each lists the changes to inspect.</p>

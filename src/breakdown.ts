@@ -11,6 +11,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { exportChanges, type ChangeRow } from "./export-changes.ts";
 import { loadPricer } from "./pricing.ts";
 import type { FleetPeriod } from "./report.ts";
+import { ciCost, type RunnerClass } from "./ci-cost.ts";
 
 export type Teams = Record<string, { labels?: string[]; authors?: string[] }>;
 
@@ -19,7 +20,7 @@ export type ChangeDetail = ChangeRow & {
   executor: string | null; author: string | null; lines: number; ci_runs: number; ci_runner_h: number; ci_usd: number | null;
 };
 
-export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; fleet?: FleetPeriod[] } = {}): ChangeDetail[] {
+export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; fleet?: FleetPeriod[]; classes?: RunnerClass[] } = {}): ChangeDetail[] {
   const rows = exportChanges(db, repo, pricesPath, opts);
   const price = loadPricer(pricesPath);
   const confident = new Map<number, number>();
@@ -30,24 +31,20 @@ export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string
 
   const meta = new Map((db.prepare("SELECT number, labels, review_tier, executor, author, additions, deletions FROM prs WHERE repo=?").all(repo) as any[]).map((p) => [p.number, p]));
 
-  // CI: runner hours per run, by workflow, from sampled jobs.
-  const perRun = new Map((db.prepare(`SELECT r.workflow, sum(max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 24)) / count(DISTINCT r.run_id) h
+  // CI: each run costs the average of its workflow that week (hosted minutes at list price,
+  // self-hosted CPU minutes at the fleet's daily rate; see ci-cost.ts). A PR's CI cost is unknown
+  // when one of its runs falls on a day with self-hosted jobs but no fleet price.
+  const runs = db.prepare("SELECT pr_number n, workflow, substr(created_at, 1, 10) d FROM ci_runs WHERE repo=? AND status='completed' AND pr_number IS NOT NULL").all(repo) as any[];
+  const days = runs.map((r) => r.d).sort();
+  const model = runs.length ? ciCost(db, repo, days[0], new Date(Date.parse(days[days.length - 1]) + 864e5).toISOString().slice(0, 10), { periods: opts.fleet, classes: opts.classes }) : null;
+  const hRun = new Map((db.prepare(`SELECT r.workflow, sum(max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 24)) / count(DISTINCT r.run_id) h
     FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? GROUP BY 1`).all(repo) as any[]).map((r) => [r.workflow, r.h as number]));
-  const runs = db.prepare("SELECT pr_number n, workflow, substr(created_at, 1, 10) d FROM ci_runs WHERE repo=? AND status='completed'").all(repo) as any[];
-  const dayH = new Map<string, number>();
-  for (const r of runs) dayH.set(r.d, (dayH.get(r.d) ?? 0) + (perRun.get(r.workflow) ?? 0));
-  const fleet = opts.fleet ?? [];
-  const rate = (d: string) => {
-    const p = fleet.find((f) => d >= f.from && (!f.to || d < f.to));
-    return p && dayH.get(d) ? (p.usd_month * 12) / 365 / dayH.get(d)! : null;
-  };
+  const priced = (d: string) => (opts.fleet ?? []).some((f) => d >= f.from && (!f.to || d < f.to));
   const ci = new Map<number, { runs: number; h: number; usd: number; priced: boolean }>();
   for (const r of runs) {
-    if (r.n == null) continue;
     const c = ci.get(r.n) ?? { runs: 0, h: 0, usd: 0, priced: true };
-    const h = perRun.get(r.workflow) ?? 0, k = rate(r.d);
-    c.runs++; c.h += h;
-    if (k == null) c.priced = false; else c.usd += h * k;
+    c.runs++; c.h += hRun.get(r.workflow) ?? 0; c.usd += model?.perRunUsd(r.workflow, r.d) ?? 0;
+    if (!priced(r.d)) c.priced = false;
     ci.set(r.n, c);
   }
 

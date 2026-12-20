@@ -59,6 +59,39 @@ queue. `--cut-after-prs 1,2,3` sets the cut at the last merge of a list of PRs a
 while any is unmerged. Short windows are noisy, and a window can merge PRs that entered the queue
 before it, so yield can exceed 1. Compare at least a week on each side before concluding.
 
+## CI cost model
+
+`yamazumi ci-cost` reports time and money for CI by week, runner class and workflow. The
+same model feeds the report's "CI cost" page, the MCP `ci_cost` tool, the data-room
+`metrics.json`, and the CI cost of each PR.
+
+| Measure | Definition |
+|---|---|
+| Wall-clock hours | Run start to finish, including waits between jobs |
+| Runner hours | Sum of job durations on runners |
+| CPU hours | Runner hours × the runner class's vCPUs |
+| GitHub-hosted USD | Each job rounded up to a whole minute × the class's per-minute list price, as GitHub bills it |
+| Self-hosted USD | The fleet's daily cost spread over that day's CPU minutes. If the fleet's total vCPUs are declared, CPU minutes are priced at capacity, and the rest is reported as idle capacity with CPU utilization |
+| Failed / cancelled USD | Cost of runs that ended failed or cancelled |
+
+Runner classes are matched by job label or runner name, first match wins. Defaults cover
+GitHub-hosted Linux, Linux Slim, ARM, Windows and macOS. Declare your own classes:
+
+```json
+{
+  "periods": [{ "from": "2026-12-15", "usd_month": 250, "vcpus": 48, "note": "one bare-metal host" }],
+  "classes": [
+    { "match": "cap-medium", "vcpus": 4 },
+    { "match": "cap-small", "vcpus": 2 },
+    { "match": "ubuntu-latest", "vcpus": 2, "usd_per_minute": 0.006, "hosted": true }
+  ]
+}
+```
+
+Compare the GitHub-hosted estimate with the billing API (`collect:billing`): the report
+shows both. Tiny jobs on GitHub-hosted runners each cost a full minute, so many short
+policy or governance jobs can cost more than their runtime suggests.
+
 ## Fleet cost
 
 The fleet changes over time, so its cost is a list of periods in

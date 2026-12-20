@@ -11,9 +11,10 @@ import { runChecks, checksMarkdown } from "./checks.ts";
 import { compare, cutAfterPrs } from "./compare.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
+import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
 
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; teams: Teams; version: string };
+type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; teams: Teams; version: string };
 type Tool = { name: string; title: string; description: string; inputSchema: object; run: (a: any, c: Ctx) => { text: string; data?: unknown } };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -42,7 +43,7 @@ const TOOLS: Tool[] = [
     description: "Cost per change grouped by a dimension: area, label:<prefix>, priority, tier, executor, author, size, status, week or team. Shows median and P90 per change, confident-attribution share and CI cost.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window, by: { type: "string", description: "Dimension, e.g. tier, area, executor, size, team" } }, required: ["by"] },
     run: (a, c) => {
-      const repo = repoOf(a, c), changes = changeDetails(c.db, repo, c.prices, { ...span(a), fleet: c.fleet });
+      const repo = repoOf(a, c), changes = changeDetails(c.db, repo, c.prices, { ...span(a), fleet: c.fleet, classes: c.classes });
       return { text: breakdownTable(changes, a.by, c.teams) };
     },
   },
@@ -51,7 +52,7 @@ const TOOLS: Tool[] = [
     description: "P50, P90, P99 and max of agent cost per merged change, by the week it merged. Use instead of averages to see the typical change and the expensive tail over time.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => {
-      const rows = weeklyPercentiles(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet }));
+      const rows = weeklyPercentiles(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet, classes: c.classes }));
       return { data: rows, text: ["| Week | Merged | P50 | P90 | P99 | Max |", "|---|---|---|---|---|---|", ...rows.map((w) => `| ${w.week} | ${w.n} | ${money(w.p50)} | ${money(w.p90)} | ${money(w.p99)} | ${money(w.max)} |`)].join("\n") };
     },
   },
@@ -59,7 +60,14 @@ const TOOLS: Tool[] = [
     name: "most_expensive_changes", title: "Most expensive changes",
     description: "The most expensive changes in a period with coordination share, size, time open, CI runs and tier. Follow up with explain_change.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window, limit: { type: "number", description: "How many (default 10)" } } },
-    run: (a, c) => ({ text: topChanges(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet }), Math.min(Number(a.limit ?? 10), 50)) }),
+    run: (a, c) => ({ text: topChanges(changeDetails(c.db, repoOf(a, c), c.prices, { ...span(a), fleet: c.fleet, classes: c.classes }), Math.min(Number(a.limit ?? 10), 50)) }),
+  },
+  {
+    name: "ci_cost", title: "CI time and cost",
+    description: "CI time and money for a period: runs, wall-clock hours, runner hours, CPU hours (runner minutes x class vCPUs), GitHub-hosted dollars (per-minute list price, rounded up per job), self-hosted dollars (fixed fleet cost spread over CPU minutes), failed and cancelled cost, idle capacity — by week, runner class and workflow.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => { const { from, to } = span(a); const m = ciCost(c.db, repoOf(a, c), from, to, { periods: c.fleet, classes: c.classes });
+      return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
   },
   {
     name: "explain_change", title: "Explain a change's cost",

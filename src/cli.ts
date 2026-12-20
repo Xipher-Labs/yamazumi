@@ -23,6 +23,7 @@ import { checksMarkdown, runChecks } from "./checks.ts";
 import { serveMcp } from "./mcp.ts";
 import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
+import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
@@ -85,12 +86,15 @@ process.on("uncaughtException", (e: any) => {
   throw e;
 });
 
+// CI fleet periods (fixed self-hosted cost) and runner classes (vCPUs, hosted per-minute price)
+const ciCfg: { periods?: any[]; classes?: any[] } = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")) : {};
+
 const cmd = positionals[0];
 const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | ci-cost | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
@@ -109,9 +113,9 @@ if (cmd === "demo") {
 } else
 // ------------------------------------------------------------------ MCP server (stdio)
 if (cmd === "mcp") {
-  const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+  const fleet = (ciCfg.periods ?? []);
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  serveMcp({ db: openDb(values.db!), repo: values.repo ?? process.env.YAMAZUMI_REPO, prices: values.prices!, fleet, teams });
+  serveMcp({ db: openDb(values.db!), repo: values.repo ?? process.env.YAMAZUMI_REPO, prices: values.prices!, fleet, classes: ciCfg.classes ?? [], teams });
 } else {
 // ------------------------------------------------------------------ team mode
 if (cmd === "hub" && sub === "add-member") {
@@ -222,14 +226,14 @@ if (cmd === "attribute" || cmd === "report") {
     if (!failed.length) console.error("[check] all attribution checks passed");
   }
   else if (values.html || values.pdf) {
-    const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+    const fleet = (ciCfg.periods ?? []);
     const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
     const htmlPath = resolve(values.html ?? values.pdf!.replace(/\.pdf$/i, "") + ".html");
-    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, teams, title: values.title, dimensions: values.by!.split(",") }));
+    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") }));
     console.error(`[report] ${htmlPath}`);
     if (values.pdf) { printPdf(htmlPath, resolve(values.pdf)); console.error(`[report] ${resolve(values.pdf)}`); }
   } else {
-    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : []);
+    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], (ciCfg.periods ?? []));
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }
@@ -240,9 +244,9 @@ if (cmd === "export:changes") {
   if (values.out) writeFileSync(values.out, body); else process.stdout.write(body);
 }
 if (cmd === "breakdown") {
-  const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+  const fleet = (ciCfg.periods ?? []);
   const teams: Teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  const changes = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]), fleet });
+  const changes = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]), fleet, classes: ciCfg.classes });
   const out = [`# Cost per change, ${values.from} to ${values.to}`, "",
     "Agent USD is API-equivalent (direct + allocated coordination). Confident attribution is the share from branch, dispatch or worktree evidence; the rest comes from session matches or allocated coordination.", ""];
   for (const by of values.by!.split(",")) out.push(`## By ${by}`, "", breakdownTable(changes, by, teams), "");
@@ -255,10 +259,13 @@ if (cmd === "breakdown") {
 }
 if (cmd === "export:dataroom") {
   if (!values.out) throw new Error("usage: yamazumi export:dataroom --repo owner/name --out <dir> [--from --to --title]");
-  const fleet = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : [];
+  const fleet = (ciCfg.periods ?? []);
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, teams, title: values.title, dimensions: values.by!.split(",") });
+  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") });
   console.error(`[dataroom] ${r.files.length} files in ${r.out}: ${r.files.join(", ")}`);
+}
+if (cmd === "ci-cost") {
+  console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));
 }
 if (cmd === "check") {
   const findings = runChecks(db, repo, values.prices!);

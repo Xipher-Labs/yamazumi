@@ -19,23 +19,24 @@ import { weeklyPercentiles } from "./explain.ts";
 import { runChecks } from "./checks.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
+import { ciCost, type RunnerClass } from "./ci-cost.ts";
 
 const DOCS = new URL("../docs/", import.meta.url).pathname;
 const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 
-export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string; from: string; to: string; prices: string; fleet?: FleetPeriod[]; teams?: Teams; title?: string; dimensions?: string[]; pdf?: (html: string, pdf: string) => void }) {
+export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string; from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; teams?: Teams; title?: string; dimensions?: string[]; pdf?: (html: string, pdf: string) => void }) {
   mkdirSync(o.out, { recursive: true });
   const files: Record<string, string> = {};
   const write = (name: string, body: string | Buffer) => { writeFileSync(join(o.out, name), body); files[name] = sha(body); };
 
-  const html = htmlReport(db, repo, { from: o.from, to: o.to, prices: o.prices, fleet: o.fleet, teams: o.teams, title: o.title, dimensions: o.dimensions });
+  const html = htmlReport(db, repo, { from: o.from, to: o.to, prices: o.prices, fleet: o.fleet, classes: o.classes, teams: o.teams, title: o.title, dimensions: o.dimensions });
   write("report.html", html);
   try {
     (o.pdf ?? printPdf)(join(o.out, "report.html"), join(o.out, "report.pdf"));
     if (existsSync(join(o.out, "report.pdf"))) files["report.pdf"] = sha(readFileSync(join(o.out, "report.pdf")));
   } catch (e) { console.error(`[dataroom] PDF skipped: ${(e as Error).message.replace(/^usage: /, "")}`); }
 
-  const changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet });
+  const changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet, classes: o.classes });
   write("changes.csv", changesCsv(changes.map(({ id, date, repo: r, direct_usd, coordination_usd, tokens, minutes, status }) => ({ id, date, repo: r, direct_usd, coordination_usd, tokens, minutes, status }))));
   const checks = runChecks(db, repo, o.prices);
   write("checks.json", JSON.stringify(checks, null, 2) + "\n");
@@ -56,6 +57,7 @@ export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string;
     summary: { total_usd: out.total, merged_changes: out.merged, cost_per_merged_change_usd: out.merged ? out.total / out.merged : null, overhead: direct ? out.total / direct : null,
       not_merged_share: out.total ? (out.total - merged) / out.total : null, prs_opened: out.opened, unpriced_calls: out.unpriced },
     spend_by_outcome_usd: out.buckets, weekly_cost_percentiles: weeklyPercentiles(changes), cost_by_dimension: byDim,
+    ci_cost: (() => { const m = ciCost(db, repo, o.from, o.to, { periods: o.fleet, classes: o.classes }); return { runs: m.runs, fleet_usd: m.fleetUsd, idle_usd: m.idleUsd, cpu_utilization: m.cpuUtilization, by_week: m.byWeek, by_class: m.byClass }; })(),
     checks: { invariants_passed: checks.filter((c) => c.kind === "invariant").every((c) => c.ok), anomalies_to_review: checks.filter((c) => c.kind === "anomaly" && !c.ok).length },
   };
   write("metrics.json", JSON.stringify(metrics, null, 2) + "\n");

@@ -1,0 +1,44 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { openDb } from "../src/db.ts";
+import { ciCost } from "../src/ci-cost.ts";
+
+const REPO = "example/core";
+function ledger() {
+  const db = openDb(":memory:");
+  const run = db.prepare("INSERT INTO ci_runs (repo,run_id,attempt,workflow,event,status,conclusion,created_at,started_at,updated_at,jobs_sampled) VALUES (?,?,1,?,'pull_request','completed',?,?,?,?,1)");
+  const job = db.prepare("INSERT INTO ci_jobs (repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels) VALUES (?,?,?,1,'j','success',?,?,?,?,?,?,?)");
+  // hosted: 90 s job -> billed 2 minutes at 0.006
+  run.run(REPO, 1, "Lint", "success", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:02:00Z");
+  job.run(REPO, 1, 1, "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:01:30Z", "GitHub Actions 1", "GitHub Actions", 1, '["ubuntu-latest"]');
+  // self-hosted: 30 min on a 4-vCPU class and 60 min on a 1-vCPU class, same day
+  run.run(REPO, 2, "Test", "failure", "2026-01-05T11:00:00Z", "2026-01-05T11:00:00Z", "2026-01-05T12:00:00Z");
+  job.run(REPO, 2, 2, "2026-01-05T11:00:00Z", "2026-01-05T11:00:00Z", "2026-01-05T11:30:00Z", "host-1", "Default", 0, '["self-hosted","big"]');
+  job.run(REPO, 3, 2, "2026-01-05T11:00:00Z", "2026-01-05T11:00:00Z", "2026-01-05T12:00:00Z", "host-2", "Default", 0, '["self-hosted","small"]');
+  return db;
+}
+const classes = [{ match: "big", vcpus: 4 }, { match: "small", vcpus: 1 }];
+
+test("GitHub-hosted jobs are billed per started minute at the class price", () => {
+  const c = ciCost(ledger(), REPO, "2026-01-05", "2026-01-06", { classes });
+  const lint = c.byWorkflow.find((r) => r.key === "Lint")!;
+  assert.equal(Math.round(lint.hostedUsd * 1000) / 1000, 0.012);
+});
+
+test("without fleet vCPUs the day's fleet cost is fully spread over CPU minutes", () => {
+  const c = ciCost(ledger(), REPO, "2026-01-05", "2026-01-06", { classes, periods: [{ from: "2026-01-01", usd_month: 365 / 12 * 10 }] });
+  assert.equal(Math.round(c.fleetUsd * 100) / 100, 10);
+  const big = c.byClass.find((r) => r.key === "big")!, small = c.byClass.find((r) => r.key === "small")!;
+  assert.equal(Math.round(big.cpuHours * 100) / 100, 2);           // 0.5 h x 4 vCPU
+  assert.equal(Math.round((big.selfHostedUsd + small.selfHostedUsd) * 100) / 100, 10);
+  assert.equal(Math.round(big.selfHostedUsd / small.selfHostedUsd * 100) / 100, 2); // 120 vs 60 CPU minutes
+  assert.equal(c.idleUsd, null);
+  assert.equal(Math.round(c.byWorkflow.find((r) => r.key === "Test")!.failedUsd * 100) / 100, 10);
+});
+
+test("with fleet vCPUs, CPU minutes are priced at capacity and the rest is idle", () => {
+  const c = ciCost(ledger(), REPO, "2026-01-05", "2026-01-06", { classes, periods: [{ from: "2026-01-01", usd_month: 365 / 12 * 10, vcpus: 10 }] });
+  // capacity: 10 vCPU x 1440 min; used 180 CPU minutes -> 1.25% utilization, USD 0.125 allocated
+  assert.equal(Math.round((c.cpuUtilization ?? 0) * 10000) / 100, 1.25);
+  assert.equal(Math.round((c.idleUsd ?? 0) * 1000) / 1000, 9.875);
+});
