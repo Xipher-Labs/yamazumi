@@ -13,7 +13,7 @@ const DDL = `
 CREATE TABLE IF NOT EXISTS yz_calls (
   tool VARCHAR(32) NOT NULL, call_id VARCHAR(191) NOT NULL,
   session_id VARCHAR(191) NOT NULL, agent_id VARCHAR(191), ts DATETIME(3) NOT NULL,
-  model VARCHAR(128), cwd TEXT, branch VARCHAR(255), source VARCHAR(8) NOT NULL,
+  model VARCHAR(128), cwd TEXT, branch VARCHAR(255), source VARCHAR(16) NOT NULL,
   query_source VARCHAR(64),
   input_tokens BIGINT NOT NULL, cache_read_tokens BIGINT NOT NULL, cache_write_tokens BIGINT NOT NULL,
   output_tokens BIGINT NOT NULL, reasoning_tokens BIGINT NOT NULL,
@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS yz_pr_events (
   repo VARCHAR(191) NOT NULL, number INT NOT NULL, kind VARCHAR(64) NOT NULL, at DATETIME NOT NULL, detail VARCHAR(64),
   PRIMARY KEY (repo, number, kind, at)
 );
+ALTER TABLE yz_calls MODIFY source VARCHAR(16) NOT NULL, MODIFY branch TEXT;
 DELETE FROM yz_calls; DELETE FROM yz_pr_meta; DELETE FROM yz_coord_alloc; DELETE FROM yz_pr_events;
 `;
 
@@ -61,7 +62,14 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
   const mysql = spawn("docker", ["exec", "-i", container, "mysql", "-umerico", `-p${env.MYSQL_PASSWORD}`, "lake"], { stdio: ["pipe", "inherit", "pipe"] });
   let stderr = "";
   mysql.stderr.on("data", (d) => { const t = String(d); if (!t.includes("Using a password")) stderr += t; });
-  const write = (sql: string) => new Promise<void>((res) => (mysql.stdin.write(sql) ? res() : mysql.stdin.once("drain", res)));
+  let closed = false;
+  mysql.stdin.on("error", () => { closed = true; }); // mysql exits on the first SQL error; reported below
+  const exited = new Promise<number>((res) => mysql.on("close", (code) => { closed = true; res(code ?? 1); }));
+  const write = (sql: string) => new Promise<void>((res) => {
+    if (closed) return res();
+    if (mysql.stdin.write(sql)) res();
+    else { mysql.stdin.once("drain", res); exited.then(() => res()); }
+  });
 
   await write(DDL);
   let batch: string[] = [], total = 0;
@@ -99,8 +107,8 @@ export async function exportDevlake(db: DatabaseSync, repo: string, pricesPath: 
     }
   }
   await write(readFileSync(new URL("../deploy/sql/yamazumi-views.sql", import.meta.url), "utf8"));
-  mysql.stdin.end();
-  const code: number = await new Promise((res) => mysql.on("close", res));
+  if (!closed) mysql.stdin.end();
+  const code = await exited;
   if (code !== 0) throw new Error(`mysql exited ${code}: ${stderr.trim()}`);
   console.error(`[devlake] exported ${total} calls and ${prs.length} PR rows`);
 }
