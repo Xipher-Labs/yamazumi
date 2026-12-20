@@ -32,11 +32,11 @@ export type Capacity = { hosts: HostCapacity[]; starved: Starved[]; target: numb
 const MIN_SNAPSHOTS = 30;
 const q = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))] : 0; };
 
-/** Pool = runner name without its trailing index ("limestone-ci-2-m-07" -> "limestone-ci-2-m"). */
+/** Pool = runner name without its trailing index ("ci-host-1-m-07" -> "ci-host-1-m"). */
 export const poolOf = (runner: string) => runner.replace(/[-_.]?\d+$/, "");
 
 /** Host of a runner: a declared host whose `match` is in the name, else the pool with a short
- *  trailing pool tag dropped when other pools share that prefix ("limestone-ci-2-m" -> "limestone-ci-2"). */
+ *  trailing pool tag dropped when other pools share that prefix ("ci-host-1-m" -> "ci-host-1"). */
 export function hostResolver(runners: string[], hosts: HostSpec[] = []) {
   const pools = new Set(runners.map(poolOf));
   const stem = (p: string) => p.replace(/-[a-z]{1,3}$/, "");

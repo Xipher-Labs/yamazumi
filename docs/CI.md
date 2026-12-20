@@ -58,12 +58,12 @@ P50, P95 and peak are exact. Without them only the **mean** is reported, from sa
 because one sampled run of 15 parallel jobs stands for ten runs.
 
 Hosts are grouped from runner names: the pool is the name without its trailing index
-(`limestone-ci-2-m7` → `limestone-ci-2-m`), and pools that share a stem are one host
-(`limestone-ci-2`). Declare hosts in `ci-fleet.json` to override this and to add what GitHub
+(`ci-host-1-m7` → `ci-host-1-m`), and pools that share a stem are one host
+(`ci-host-1`). Declare hosts in `ci-fleet.json` to override this and to add what GitHub
 does not know:
 
 ```json
-"hosts": [{ "match": "limestone-ci-2", "runners": 50, "vcpus": 32, "usd_month": 250 }]
+"hosts": [{ "match": "ci-host-1", "runners": 50, "vcpus": 32, "usd_month": 250 }]
 ```
 
 `vcpus` enables CPU demand; `usd_month` enables cost per busy runner-hour and per CPU-hour. With
