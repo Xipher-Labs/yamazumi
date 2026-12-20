@@ -40,6 +40,37 @@ CI tables to DevLake (`yz_ci_runs`, `yz_ci_jobs`, `yz_billing`, view `yz_ci_week
 GitHub-hosted minutes are billed by GitHub and come from the billing API as billed. A
 runner counts as self-hosted when its job carries the `self-hosted` label.
 
+## Self-hosted sizing (`ci-capacity`)
+
+How many runners and vCPUs a host has, how many the jobs keep busy, and what a busy runner-hour
+costs. A runner process is not a unit of capacity: 50 runner processes on one machine can all be
+free while its CPU is full. So two ratios are reported side by side:
+
+- **runner occupancy**: busy runners ÷ runners on the host (enough slots?);
+- **CPU demand**: busy runners × the average vCPUs of the classes that host ran ÷ the host's
+  vCPUs (enough machine?).
+
+Busy runners come from **runner snapshots**: `GET /repos/{repo}/actions/runners` (name, online,
+busy), one request per snapshot, taken on every `collect`, every minute while `yamazumi up` is
+open, or with `yamazumi watch:runners --every 60`. With at least 30 snapshots in the window,
+P50, P95 and peak are exact. Without them only the **mean** is reported, from sampled jobs
+(runner minutes ÷ the host's active minutes): percentiles cannot be read from sampled jobs,
+because one sampled run of 15 parallel jobs stands for ten runs.
+
+Hosts are grouped from runner names: the pool is the name without its trailing index
+(`limestone-ci-2-m7` → `limestone-ci-2-m`), and pools that share a stem are one host
+(`limestone-ci-2`). Declare hosts in `ci-fleet.json` to override this and to add what GitHub
+does not know:
+
+```json
+"hosts": [{ "match": "limestone-ci-2", "runners": 50, "vcpus": 32, "usd_month": 250 }]
+```
+
+`vcpus` enables CPU demand; `usd_month` enables cost per busy runner-hour and per CPU-hour. With
+a single self-hosted host, the fleet period's price and vCPUs apply to it. "Need" is the runners
+and vCPUs that keep P95 at 80% load (snapshots only). Jobs queued for a self-hosted label that no
+runner ever picked up are listed separately: they are the clearest sign of missing slots.
+
 ## When a self-hosted fleet is saturated
 
 Busy runners ÷ registered runners understates saturation when runner processes share a
@@ -47,7 +78,8 @@ host. Better signals, from the reference codebase:
 
 - runner wait P90 above 5 minutes for two days or more;
 - typical jobs running 1.4× slower than their uncontended baseline;
-- host CPU above 80–85% (needs the host's metrics, not GitHub's; not collected yet).
+- host CPU above 80–85% (needs the host's metrics, not GitHub's; not collected yet);
+- `ci-capacity`: CPU demand at P95 above the host's vCPUs, or occupancy at P95 above 80%.
 
 ## Before / after a change
 

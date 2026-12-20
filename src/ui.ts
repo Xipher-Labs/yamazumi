@@ -47,17 +47,47 @@ export function withSource(html: string, rows: UiRow[], asOf: string): string {
   return html.replace(/<head([^>]*)>/i, (m) => `${m}<script>window.yzSource=${json}</script>`);
 }
 
-/** Local, single-user view: binds to loopback only and needs no token. */
-export function serveLocalUi(rows: () => UiRow[], host: string, port: number) {
+/** A fixed link bar on the dashboard to the full report views. */
+const NAV = `<nav style="position:fixed;right:16px;bottom:16px;z-index:9999;display:flex;gap:8px;font:500 13px/1 'M PLUS 1p',system-ui,sans-serif">${[["/report", "Full report"], ["/report?days=90", "Last 90 days"], ["/report.pdf", "PDF"]].map(([h, t]) => `<a href="${h}" style="background:#151B46;color:#FAF9F4;padding:9px 12px;border-radius:2px;text-decoration:none">${t}</a>`).join("")}</nav>`;
+
+export type ReportView = (from: string, to: string) => string;
+
+/** Report window from the query: ?from=YYYY-MM-DD&to=YYYY-MM-DD, or ?days=N (default 30). */
+export function reportWindow(search: URLSearchParams, now = Date.now()): { from: string; to: string } {
+  const iso = (t: number) => new Date(t).toISOString().slice(0, 10);
+  const ok = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+  const to = ok(search.get("to")) ?? iso(now + 864e5);
+  const days = Math.min(400, Math.max(1, Number(search.get("days")) || 30));
+  return { from: ok(search.get("from")) ?? iso(Date.parse(to) - (days + 1) * 864e5), to };
+}
+
+/** Local, single-user view: binds to loopback only and needs no token.
+ *  /         interactive dashboard (one row per change)
+ *  /report   the full report in the Yamazumi look (?days=90 or ?from=&to=)
+ *  /report.pdf  the same, printed by a local Chromium browser */
+export function serveLocalUi(rows: () => UiRow[], host: string, port: number, report?: ReportView, pdf?: (html: string) => Buffer) {
   if (!["127.0.0.1", "localhost", "::1"].includes(host)) throw new Error("the local UI binds to loopback only; use `hub serve` for a team");
   const page = uiHtml();
   const server = createServer((req, res) => {
     if (req.method !== "GET") { res.writeHead(405).end(); return; }
-    if (req.url === "/" || req.url === "/app") {
+    const url = new URL(req.url ?? "/", "http://local");
+    if (url.pathname === "/" || url.pathname === "/app") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
       let data: UiRow[] = [];
       try { data = rows(); } catch (e) { console.error(`[ui] ${(e as Error).message} Showing the demo.`); }
-      res.end(data.length ? withSource(page, data, new Date().toISOString().slice(0, 10)) : page);
+      const html = data.length ? withSource(page, data, new Date().toISOString().slice(0, 10)) : page;
+      res.end(report ? html.replace(/<\/body>/i, NAV + "</body>") : html);
+      return;
+    }
+    if (report && (url.pathname === "/report" || url.pathname === "/report.pdf")) {
+      const { from, to } = reportWindow(url.searchParams);
+      try {
+        const html = report(from, to);
+        if (url.pathname === "/report.pdf") {
+          if (!pdf) { res.writeHead(501).end("PDF needs Chrome, Chromium or Edge"); return; }
+          res.writeHead(200, { "content-type": "application/pdf", "content-disposition": `inline; filename="yamazumi-${from}-${to}.pdf"` }).end(pdf(html));
+        } else res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }).end(html);
+      } catch (e) { res.writeHead(500, { "content-type": "text/plain" }).end((e as Error).message); }
       return;
     }
     res.writeHead(404).end();

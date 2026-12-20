@@ -58,13 +58,12 @@ export type CiCost = {
   perRunUsd: (workflow: string, day: string) => number; classes: RunnerClass[]; assumed: boolean;
 };
 
-const DAY_MIN = 1440;
+export type ResolvedClass = RunnerClass & { kind: RunnerKind; key: string };
 
-export function ciCost(db: DatabaseSync, repo: string, from: string, to: string, cfg: { periods?: FleetPeriodV[]; classes?: RunnerClass[] } = {}): CiCost {
-  const classes = [...(cfg.classes ?? []), ...DEFAULT_CLASSES];
-  const periods = cfg.periods ?? [];
-  const compiled = classes.map((c) => ({ c, re: c.pattern ? new RegExp(c.pattern) : null }));
-  const classOf = (labels: string[], runner: string | null, hosted: number | null): RunnerClass & { kind: RunnerKind; key: string } => {
+/** Class of a job: config classes first, then the defaults; first match on a label or the runner name. */
+export function runnerClassifier(cfgClasses: RunnerClass[] = []): (labels: string[], runner: string | null, hosted: number | null) => ResolvedClass {
+  const compiled = [...cfgClasses, ...DEFAULT_CLASSES].map((c) => ({ c, re: c.pattern ? new RegExp(c.pattern) : null }));
+  return (labels, runner, hosted) => {
     for (const { c, re } of compiled) {
       for (const l of [...labels, runner ?? ""]) {
         const m = re ? re.exec(l) : c.match && l.includes(c.match) ? [l] : null;
@@ -77,20 +76,43 @@ export function ciCost(db: DatabaseSync, repo: string, from: string, to: string,
     }
     return hosted === 1 ? { kind: "github", key: "github-hosted", vcpus: 2, usd_per_minute: 0.006 } : { kind: "self-hosted", key: "self-hosted", vcpus: 1 };
   };
+}
+
+const weekOf = (d: string) => { const t = new Date(d.slice(0, 10) + "T00:00:00Z"); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+
+/** Runs / sampled runs per workflow and week, so periods sampled at different rates (a backfill
+ *  at 1 in 50 next to daily collection at 1 in 10) each scale by their own rate. A week with no
+ *  sampled run of a workflow falls back to the workflow's rate over the whole window. */
+export function sampleScale(db: DatabaseSync, repo: string, from: string, to: string) {
+  const byWeek = new Map<string, { n: number; s: number }>(), runCount = new Map<string, { n: number; s: number }>();
+  for (const r of db.prepare(`SELECT workflow, substr(created_at, 1, 10) d, count(*) n, sum(jobs_sampled) s FROM ci_runs WHERE repo=? AND created_at >= ? AND created_at < ? AND status='completed' GROUP BY 1, 2`).all(repo, from, to) as any[]) {
+    for (const [m, k] of [[byWeek, r.workflow + "|" + weekOf(r.d)], [runCount, r.workflow]] as const) {
+      const e = m.get(k) ?? m.set(k, { n: 0, s: 0 }).get(k)!; e.n += r.n; e.s += r.s;
+    }
+  }
+  const scaleOf = (w: string, d: string) => { const c = byWeek.get(w + "|" + weekOf(d)); if (c && c.s) return c.n / c.s; const a = runCount.get(w); return a && a.s ? a.n / a.s : 0; };
+  return { runCount, scaleOf };
+}
+
+const DAY_MIN = 1440;
+
+export function ciCost(db: DatabaseSync, repo: string, from: string, to: string, cfg: { periods?: FleetPeriodV[]; classes?: RunnerClass[] } = {}): CiCost {
+  const classes = [...(cfg.classes ?? []), ...DEFAULT_CLASSES];
+  const periods = cfg.periods ?? [];
+  const classOf = runnerClassifier(cfg.classes);
   const period = (d: string) => periods.find((p) => d >= p.from && (!p.to || d < p.to));
 
   const jobs = db.prepare(`SELECT r.run_id, r.workflow, r.conclusion run_conclusion, substr(r.created_at, 1, 10) d, j.labels, j.runner_name, j.hosted,
       max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 1440) m
     FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at >= ? AND r.created_at < ? AND j.started_at IS NOT NULL`).all(repo, from, to) as any[];
-  const runCount = new Map((db.prepare(`SELECT workflow, count(*) n, sum(jobs_sampled) s FROM ci_runs WHERE repo=? AND created_at >= ? AND created_at < ? AND status='completed' GROUP BY 1`).all(repo, from, to) as any[]).map((r) => [r.workflow, { n: r.n, s: r.s }]));
-  const scaleOf = (w: string) => { const c = runCount.get(w); return c && c.s ? c.n / c.s : 0; };
+  const { runCount, scaleOf } = sampleScale(db, repo, from, to);
 
   // Self-hosted CPU minutes per day (scaled), to spread each day's fleet cost.
   const dayCpu = new Map<string, number>();
   const enriched = jobs.map((j) => {
     const labels: string[] = JSON.parse(j.labels ?? "[]");
     const c = classOf(labels, j.runner_name, j.hosted);
-    const vcpus = c.vcpus ?? 1, scale = scaleOf(j.workflow);
+    const vcpus = c.vcpus ?? 1, scale = scaleOf(j.workflow, j.d);
     const billedMin = c.kind === "github" || c.billing === "minute" ? Math.ceil(j.m) : j.m;
     if (c.kind === "self-hosted") dayCpu.set(j.d, (dayCpu.get(j.d) ?? 0) + j.m * vcpus * scale);
     const usdPerMin = c.usd_per_minute ?? (c.usd_per_vcpu_minute != null ? c.usd_per_vcpu_minute * vcpus : null);
@@ -148,6 +170,20 @@ export function ciCost(db: DatabaseSync, repo: string, from: string, to: string,
     assumed: !(cfg.classes?.length),
     perRunUsd: (workflow, day) => { const e = runUsd.get(workflow + "|" + week(day)); return e && e.runs.size ? e.usd / e.runs.size : 0; },
   };
+}
+
+const cache = new WeakMap<DatabaseSync, Map<string, { at: number; model: CiCost | null }>>();
+/** The CI cost model over every collected run, reused for a minute: per-change CI cost (explain,
+ *  breakdown, the dashboard) prices each run against the same model instead of rebuilding it. */
+export function ciCostAll(db: DatabaseSync, repo: string, cfg: { periods?: FleetPeriodV[]; classes?: RunnerClass[] } = {}): CiCost | null {
+  const key = repo + "\t" + JSON.stringify([cfg.periods ?? [], cfg.classes ?? []]);
+  const m = cache.get(db) ?? cache.set(db, new Map()).get(db)!;
+  const hit = m.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.model;
+  const span = db.prepare("SELECT min(substr(created_at, 1, 10)) a, max(substr(created_at, 1, 10)) b FROM ci_runs WHERE repo=? AND status='completed'").get(repo) as any;
+  const model = span?.a ? ciCost(db, repo, span.a, new Date(Date.parse(span.b) + 864e5).toISOString().slice(0, 10), cfg) : null;
+  m.set(key, { at: Date.now(), model });
+  return model;
 }
 
 const money = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });

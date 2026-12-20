@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { homedir } from "node:os";
+import type { DatabaseSync } from "node:sqlite";
+import { tmpdir } from "node:os";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { openDb } from "./db.ts";
@@ -11,6 +14,7 @@ import { collectOrca } from "./collectors/orca.ts";
 import { collectOtel } from "./collectors/otel.ts";
 import { collectAgentsview } from "./collectors/agentsview.ts";
 import { collectBilling, collectCi } from "./collectors/ci.ts";
+import { snapshotRunners, watchRunners } from "./collectors/runners.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
@@ -24,6 +28,8 @@ import { serveMcp } from "./mcp.ts";
 import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
+import { ciCapacity, ciCapacityMarkdown } from "./ci-capacity.ts";
+import { monthRows, monthsBack, monthsMarkdown } from "./months.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
@@ -39,6 +45,7 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
+  allowNegative: true,
   options: {
     db: { type: "string", default: join(homedir(), ".local/share/yamazumi/metrics.db") },
     repo: { type: "string" },
@@ -67,6 +74,8 @@ const { values, positionals } = parseArgs({
     "agent-config": { type: "string", default: join(homedir(), ".config/yamazumi/agent.json") },
     "ci-since": { type: "string" },                  // default: 30 days ago
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
+    every: { type: "string", default: "60" },
+    months: { type: "string", default: "3" },             // `months`: how many calendar months, the current one to date             // watch:runners interval, seconds
     "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
     format: { type: "string", default: "csv" },       // export:changes: csv | json
     html: { type: "string" },                           // report: write the print-ready HTML report here
@@ -82,6 +91,9 @@ const { values, positionals } = parseArgs({
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
     "dataroom-dir": { type: "string" },
     alerts: { type: "string", default: join(homedir(), ".config/yamazumi/alerts.json") }, // alert rules and optional webhook
+    serve: { type: "boolean", default: true },          // up: keep a local dashboard open after collecting (--no-serve to exit)
+    open: { type: "boolean", default: true },           // up/ui: open the browser (--no-open)
+    refresh: { type: "string", default: "30" },         // up: re-collect every N minutes while serving (0 = never)
     send: { type: "boolean", default: false },          // alerts: post to the configured webhook                // hub: write each closed month's data-room bundle here
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
@@ -94,7 +106,7 @@ process.on("uncaughtException", (e: any) => {
 });
 
 // CI fleet periods (fixed self-hosted cost) and runner classes (vCPUs, hosted per-minute price)
-const ciCfg: { periods?: any[]; classes?: any[] } = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")) : {};
+const ciCfg: { periods?: any[]; classes?: any[]; hosts?: any[] } = existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")) : {};
 
 // ~/.config/yamazumi/config.json (written by `yamazumi init`) supplies the default repository.
 const userConfig = loadConfig();
@@ -113,7 +125,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -126,6 +138,25 @@ if (!cmd) {
 }
 
 // ------------------------------------------------------------------ setup
+/** The local dashboard with the full report views, plus a browser tab when asked. */
+function serveDashboard(db: DatabaseSync, repo: string) {
+  const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+  const port = Number(values.port) === 8787 ? 8788 : Number(values.port);
+  const view = (from: string, to: string) => htmlReport(db, repo, { from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") });
+  const pdf = (html: string) => {
+    const dir = mkdtempSync(join(tmpdir(), "yamazumi-")), h = join(dir, "report.html"), p = join(dir, "report.pdf");
+    writeFileSync(h, html); printPdf(h, p);
+    return readFileSync(p);
+  };
+  const server = serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, port, view, pdf);
+  if (values.open) {
+    const url = `http://${values.host}:${port}/`;
+    const [bin, args] = platform() === "darwin" ? ["open", [url]] : platform() === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+    server.once("listening", () => { try { execFileSync(bin as string, args as string[], { stdio: "ignore" }); } catch { /* no browser */ } });
+  }
+  return server;
+}
+
 if (cmd === "init") {
   const d = detect(values.repo);
   if (d.repo) writeConfig(d.config);
@@ -143,7 +174,7 @@ if (cmd === "demo") {
 if (cmd === "mcp") {
   const fleet = (ciCfg.periods ?? []);
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  serveMcp({ db: openDb(values.db!), repo: values.repo ?? process.env.YAMAZUMI_REPO, prices: values.prices!, fleet, classes: ciCfg.classes ?? [], teams });
+  serveMcp({ db: openDb(values.db!), repo: values.repo ?? process.env.YAMAZUMI_REPO, prices: values.prices!, fleet, classes: ciCfg.classes ?? [], hosts: ciCfg.hosts ?? [], teams });
 } else {
 // ------------------------------------------------------------------ team mode
 if (cmd === "hub" && sub === "add-member") {
@@ -228,7 +259,7 @@ if (cmd === "hub" && sub === "serve") {
       if (existsSync(join(dir, "MANIFEST.json"))) return;
       try {
         const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-        exportDataroom(db, values.repo!, { out: dir, from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, teams, title: values.title });
+        exportDataroom(db, values.repo!, { out: dir, from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title });
         console.error(`[hub] data-room bundle for ${from.slice(0, 7)} written to ${dir}`);
       } catch (e) { console.error("[hub] data-room export failed", (e as Error).message); }
     };
@@ -269,6 +300,13 @@ if (cmd === "collect" || up || cmd === "collect:ci") {
   const since = values["ci-since"] ?? new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);
   await collectCi(db, repo, { since, jobSample: up ? Math.max(Number(values["ci-job-sample"]), 25) : Number(values["ci-job-sample"]), reserve: Number(values.reserve) });
 }
+if (cmd === "collect" || up || cmd === "collect:runners") {
+  await snapshotRunners(db, repo);
+}
+if (cmd === "watch:runners") {
+  console.error(`[runners] snapshot every ${values.every}s; Ctrl-C to stop`);
+  await watchRunners(db, repo, Number(values.every));
+}
 if (cmd === "collect" || up || cmd === "collect:billing") {
   await collectBilling(db, repo);
 }
@@ -286,7 +324,7 @@ if (cmd === "attribute" || cmd === "report") {
     const fleet = (ciCfg.periods ?? []);
     const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
     const htmlPath = resolve(values.html ?? values.pdf!.replace(/\.pdf$/i, "") + ".html");
-    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") }));
+    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") }));
     console.error(`[report] ${htmlPath}`);
     if (values.pdf) { printPdf(htmlPath, resolve(values.pdf)); console.error(`[report] ${resolve(values.pdf)}`); }
   } else {
@@ -318,7 +356,7 @@ if (cmd === "export:dataroom") {
   if (!values.out) throw new Error("usage: yamazumi export:dataroom --repo owner/name --out <dir> [--from --to --title]");
   const fleet = (ciCfg.periods ?? []);
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") });
+  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") });
   console.error(`[dataroom] ${r.files.length} files in ${r.out}: ${r.files.join(", ")}`);
 }
 if (cmd === "queue") {
@@ -326,6 +364,13 @@ if (cmd === "queue") {
 }
 if (cmd === "ci-cost") {
   console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));
+  console.log("\n## Self-hosted capacity\n\n" + ciCapacityMarkdown(ciCapacity(db, repo, values.from!, values.to!, ciCfg)));
+}
+if (cmd === "months") {
+  console.log(monthsMarkdown(monthRows(db, repo, values.prices!, monthsBack(Number(values.months)), { fleet: ciCfg.periods ?? [], classes: ciCfg.classes })));
+}
+if (cmd === "ci-capacity") {
+  console.log(ciCapacityMarkdown(ciCapacity(db, repo, values.from!, values.to!, ciCfg)));
 }
 if (cmd === "alerts") {
   const cfg: AlertConfig = existsSync(values.alerts!) ? JSON.parse(readFileSync(values.alerts!, "utf8")) : {};
@@ -352,7 +397,7 @@ if (up) {
   const findings = runChecks(db, repo, values.prices!);
   const out = resolve(values.html ?? "yamazumi-report.html");
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  writeFileSync(out, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, teams, title: values.title, dimensions: values.by!.split(",") }));
+  writeFileSync(out, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") }));
   const o = outcomes(db, repo, values.prices!, values.from!, values.to!);
   const merged = sumOf(o, ":merged");
   const top = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes })
@@ -365,14 +410,26 @@ if (up) {
     `  Did not merge      ${o.total ? ((100 * (o.total - merged)) / o.total).toFixed(1) : "0"}% of spend (open, closed, reverted, no PR)`,
     `  Most expensive     ${top.map((c) => `#${c.number} ${usd(c.agent_usd)}`).join(" · ") || "–"}`,
     `  Checks             ${failed.length ? `${failed.length} invariant(s) FAILED: ${failed.map((f) => f.check).join("; ")}` : "all invariants passed"}`,
-    ``, `Report: ${out}`, `Next: yamazumi explain --pr <number> · yamazumi ui · yamazumi mcp`].join("\n"));
+    ``, `Report: ${out}`, values.serve ? `Dashboard: http://${values.host}:${Number(values.port) === 8787 ? 8788 : Number(values.port)}/ (full report at /report, Ctrl-C to stop)` : `Next: yamazumi ui · yamazumi explain --pr <number> · yamazumi mcp`].join("\n"));
+  if (values.serve) {
+    serveDashboard(db, repo);
+    // While the dashboard is open: runner snapshots every minute (exact self-hosted sizing) and
+    // a fresh collection every --refresh minutes, in a child process so the server stays responsive.
+    setInterval(() => { snapshotRunners(db, repo, () => {}).catch(() => {}); }, 60_000);
+    const every = Number(values.refresh);
+    if (every > 0) setInterval(() => {
+      const base = [process.argv[1], "--repo", repo, "--db", values.db!];
+      try { execFileSync(process.execPath, [base[0], "collect", ...base.slice(1)], { stdio: "ignore" }); execFileSync(process.execPath, [base[0], "attribute", ...base.slice(1)], { stdio: "ignore" }); console.error(`[up] refreshed ${new Date().toISOString().slice(11, 16)} UTC`); }
+      catch (e) { console.error(`[up] refresh failed: ${(e as Error).message.slice(0, 120)}`); }
+    }, every * 60_000);
+  }
 }
 if (cmd === "explain") {
   if (!values.pr) throw new Error("usage: yamazumi explain --repo owner/name --pr <number>");
   console.log(explainMarkdown(explainChange(db, repo, Number(values.pr), values.prices!, ciCfg)));
 }
 if (cmd === "ui") {
-  serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));
+  serveDashboard(db, repo);
 }
 if (cmd === "compare") {
   const cut = values.cut ?? (values["cut-after-prs"] ? cutAfterPrs(db, repo, values["cut-after-prs"].split(",").map(Number)) : undefined);

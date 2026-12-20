@@ -3,6 +3,22 @@
 All notable changes to this project are documented here. Metric definition changes are
 always called out, because they change the numbers.
 
+## Unreleased
+
+- `ci-capacity`: self-hosted sizing per host (runners, busy runners, occupancy, vCPU demand,
+  cost per busy runner-hour and per CPU-hour, runners and vCPUs needed at P95, jobs never
+  picked up). Also a "CI capacity" report page and the `ci_capacity` MCP tool.
+- `collect:runners` and `watch:runners`: runner snapshots for exact busy-runner P95 and peak.
+- `months`: calendar months side by side with agent-data coverage; a "Month by month" report
+  page and the `month_by_month` MCP tool.
+- `up` now keeps a local dashboard open (`/`, `/report`, `/report?days=90`, `/report.pdf`),
+  snapshots runners every minute and re-collects every 30 minutes; `--no-serve` restores the
+  old behavior, `--no-open` skips the browser.
+- **Metric change:** sampled CI jobs scale by their workflow's sampling rate per week, not over
+  the whole window, so a backfill sampled at 1 in 50 next to daily collection at 1 in 10 is
+  weighted correctly. Per-change CI cost uses one model over every collected run.
+- Faster `explain` and dashboard on large ledgers (indexes on PR number; fixed join order).
+
 ## 0.3.0 — 2026-12-20
 
 - `init` and `up`: from a clone to a first report in two commands; config in

@@ -38,8 +38,13 @@ delivery system, never a person: there are no individual rankings.
   work after a PR closed and work that never became a PR is reported, never dropped.
 - **Cost per change, sliced any way.** By review tier, area label, priority, executor, author,
   size or team, with how much of each number rests on confident attribution.
-- **Reports for people.** A print-ready PDF report, a self-contained web report
-  (`yamazumi ui`), Markdown, and optional Grafana dashboards over Apache DevLake.
+- **Self-hosted runner sizing.** Runners per host, busy runners (P95 and peak from runner
+  snapshots), runner occupancy next to vCPU demand against the host's vCPUs, cost per busy
+  runner-hour, and how many runners and vCPUs keep P95 at 80%.
+- **Month by month.** The last months side by side, with each month's agent-data coverage so a
+  month whose session logs are gone is not read as cheap.
+- **Reports for people.** A local dashboard (`yamazumi up`), a print-ready PDF report, Markdown,
+  and optional Grafana dashboards over Apache DevLake.
 
 ## Quick start (one machine)
 
@@ -52,9 +57,11 @@ npm install -g yamazumi             # or prefix any command with: npx yamazumi
 
 cd your-repo
 yamazumi init                       # detects the repo, GitHub access and agent logs
-yamazumi up                         # collect, attribute, check, write yamazumi-report.html
+yamazumi up                         # collect, attribute, check, then open the dashboard
+                                    # on http://127.0.0.1:8788 (full report at /report,
+                                    # /report?days=90, /report.pdf); refreshes every 30 min
 yamazumi explain --pr 123           # why one change cost what it cost
-yamazumi ui                         # web report on http://127.0.0.1:8788
+yamazumi months                     # the last three months side by side
 ```
 
 No dependencies, and everything stays on your machine: agent transcripts and the database never
@@ -64,6 +71,10 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 |---|---|
 | `breakdown --by tier,area,executor,size,team` | Cost per change by any dimension, with weekly P50/P90/P99 |
 | `ci-cost` | CI wall-clock, runner and CPU hours, and dollars by week, runner class and workflow |
+| `ci-capacity` | Self-hosted sizing: runners, busy runners, occupancy, vCPU demand, cost per busy runner-hour |
+| `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
+| `months [--months 3]` | Calendar months side by side, with how much agent data each month has |
+| `ui` | The local dashboard alone, without collecting (`up --no-serve` collects without it) |
 | `compare --cut <time>` | Before/after a process or CI change |
 | `check` | Attribution invariants and anomaly detectors |
 | `alerts [--send]` | Threshold rules over the last days, optionally posted to a webhook |

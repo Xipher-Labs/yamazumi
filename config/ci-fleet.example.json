@@ -11,5 +11,14 @@
       "usd_month": 250,
       "note": "one bare-metal host shared by many runner processes"
     }
+  ],
+  "hosts": [
+    {
+      "match": "ci-host-1",
+      "runners": 50,
+      "vcpus": 32,
+      "usd_month": 250,
+      "note": "one bare-metal host; runner names ci-host-1-<pool><n>"
+    }
   ]
 }

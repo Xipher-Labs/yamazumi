@@ -225,6 +225,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
     LEFT JOIN orca_coordinators oc ON oc.tool = c.tool AND oc.session_id = c.session_id
     LEFT JOIN session_class sc ON sc.tool = c.tool AND sc.session_id = c.session_id;
   CREATE INDEX ix_attr ON call_attr(tool, call_id);
+  CREATE INDEX ix_attr_pr ON call_attr(pr_number);
 
   -- Coordination allocation (activity-based): each coordination session's spend is split
   -- across the pull requests that session itself named (pr-link x10, mentions by hits).
@@ -243,5 +244,6 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
     )
     SELECT tool, session_id, pr_number, w * 1.0 / sum(w) OVER (PARTITION BY tool, session_id) AS share FROM ev;
   CREATE INDEX ix_coord ON coord_alloc(tool, session_id);
+  CREATE INDEX ix_coord_pr ON coord_alloc(pr_number);
   `);
 }

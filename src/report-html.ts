@@ -12,6 +12,8 @@ import { runChecks } from "./checks.ts";
 import { queueHealth } from "./queue.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import { ciCapacity, type HostSpec } from "./ci-capacity.ts";
+import { monthRows, monthsBack, monthTable } from "./months.ts";
 
 const ASSETS = new URL("../web/assets/", import.meta.url).pathname;
 const INK = "#151B46", VER = "#ED4824", SEC = "#535974", IVORY = "#FAF9F4", LINE = "#D9D8D0", INK2 = "#5A6090", INK3 = "#A9ACC6";
@@ -79,7 +81,7 @@ function dimTable(changes: ChangeDetail[], by: string, teams: Teams): string {
   return table([by[0].toUpperCase() + by.slice(1), "Changes", "Median USD", "P90 USD"], rows.map(([k, cs]) => [k, n0(cs.length), m(q(cs.map((c) => c.agent_usd), 0.5)), m(q(cs.map((c) => c.agent_usd), 0.9))]), [1, 2, 3]);
 }
 
-export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; teams?: Teams; title?: string; dimensions?: string[] };
+export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; hosts?: HostSpec[]; teams?: Teams; title?: string; dimensions?: string[]; months?: number };
 
 export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): string {
   const name = repo.split("/")[1];
@@ -182,6 +184,18 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     <div class="compact">${table(["Week", "Merged", "P50", "P90", "P99", "Max", "CI runs failed"], trend.map((w) => { const c = ciWeeks.get(w.week); return [short(w.week), n0(w.n), usd(w.p50, 2), usd(w.p90, 2), usd(w.p99, 2), usd(w.max, 2), c ? pct(c.failed, c.runs) : "–"]; }), [1, 2, 3, 4, 5, 6])}</div>
 `);
 
+  // Month by month: the last few calendar months to the report's end, with agent-data coverage.
+  if ((o.months ?? 3) >= 2) {
+    let mr: ReturnType<typeof monthRows> = [];
+    try { mr = monthRows(db, repo, o.prices, monthsBack(o.months ?? 3, o.to), { fleet: o.fleet, classes: o.classes, until: o.to }).filter((r) => r.opened || r.merged || r.ciRuns); } catch { /* no data */ }
+    if (mr.length >= 2) {
+      const t = monthTable(mr), low = mr.filter((r) => r.coverage != null && r.coverage < 0.6);
+      page("Month by month", "How the last months compare", `<p class="lead">Calendar months; the last one runs to the report's end. Compare rates (per day, per merged change, shares, percentiles) rather than totals when a month is partial.${low.length ? ` <b>${low.map((r) => r.month).join(", ")}</b>: agent session logs for that period are no longer on disk (coverage under 60%), so read delivery and CI there, not agent cost.` : ""}</p>
+        ${table(["Metric", ...t.head], t.body, t.head.map((_, k) => k + 1))}
+        <p style="margin-top:3mm;font-size:9pt">Agent data coverage: share of merged changes with any attributed agent spend. CI "partial": runs were not collected for every day of that month.</p>`);
+    }
+  }
+
   if (changes.length) {
     const top = [...changes].filter((c) => c.status !== "discarded").sort((a, b) => b.agent_usd - a.agent_usd).slice(0, 8);
     const why = top.map((c) => { try { return explainChange(db, repo, c.number, o.prices, { periods: o.fleet, classes: o.classes }); } catch { return null; } });
@@ -212,6 +226,19 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       <div class="row" style="margin-top:6mm"><div class="col compact">${table(["Week", "Runs", "Wall h", "Runner h", "CPU h", "GitHub USD", ...(tot.provider ? ["Provider USD"] : []), "Self-hosted USD"], ciModel.byWeek.map((r) => [short(r.key), n0(r.runs), n0(r.wallHours), n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd, 2), ...(tot.provider ? [usd(r.providerUsd, 2)] : []), usd(r.selfHostedUsd, 2)]), [1, 2, 3, 4, 5, 6, 7])}</div>
       <div class="col compact">${table(["Runner class", "Runner h", "CPU h", "USD"], ciModel.byClass.slice(0, 7).map((r) => [r.key, n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd + r.providerUsd + r.selfHostedUsd, 2)]), [1, 2, 3])}
       <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU hours." : ""}${tot.unpriced ? ` ${n0(tot.unpriced)} runner hours on third-party runners have no price yet; declare their class price.` : ""} Third-party runner providers bill separately from GitHub.</p></div></div>`);
+  }
+
+  if (runs) {
+    const cap = ciCapacity(db, repo, o.from, o.to, { classes: o.classes, hosts: o.hosts, periods: o.fleet });
+    const hs = cap.hosts.filter((h) => h.runnerHours >= 1).slice(0, 6);
+    if (hs.length) {
+      const m = hs[0], f1 = (x: number | null) => (x == null ? "–" : x.toFixed(1)), pc = (x: number | null) => (x == null ? "–" : (100 * x).toFixed(0) + "%");
+      page("CI capacity", `${m.host}: ${f1(m.busy.p95 ?? m.busy.mean)} of ${m.runnersDeclared ?? m.runnersObserved} runners busy ${m.busy.p95 != null ? "at P95" : "on average"}`, `<p class="lead">Self-hosted sizing. A runner process is not a unit of capacity: many runners on one machine can all be free and the CPU still be full. So two ratios: <b>occupancy</b> (busy runners over runners) and <b>CPU demand</b> (busy runners × their class's vCPUs over the host's vCPUs). ${m.source === "snapshots" ? "Busy counts come from runner snapshots, so P95 and peak are exact." : "No runner snapshots yet: only averages are shown (P95 and peak cannot be read from sampled jobs). Run <code>yamazumi watch:runners</code> or keep <code>yamazumi up</code> open for a day."}</p>
+        <div class="kpis flat">${kpi("Runners", n0(m.runnersDeclared ?? m.runnersObserved), m.runnersDeclared != null ? "declared" : "seen in the window")}${kpi("Busy, mean / P95 / peak", `${f1(m.busy.mean)} / ${f1(m.busy.p95)} / ${f1(m.busy.peak)}`)}${kpi("vCPU demand " + (m.busy.p95 != null ? "P95" : "mean"), f1(m.cpuDemand.p95 ?? m.cpuDemand.mean), m.vcpus ? `of ${m.vcpus} vCPUs (${pc(m.cpuDemandP95)})` : "host vCPUs not declared")}${kpi("Per busy runner-hour", m.usdPerBusyRunnerHour != null ? usd(m.usdPerBusyRunnerHour, 3) : "–", m.usdPerCpuHour != null ? usd(m.usdPerCpuHour, 3) + " per CPU-hour" : "")}${kpi("Queue wait P50 / P90", `${f1(m.waitP50Min)} / ${f1(m.waitP90Min)} min`)}</div>
+        <div style="margin-top:6mm" class="compact">${table(["Host", "Active", "Runners", "vCPUs", "Busy mean / P95 / peak", "Occupancy", "CPU demand", "Need runners / vCPUs", "Verdict"], hs.map((h) => [h.host, `${short(h.activeFrom)} to ${short(h.activeTo)}`, n0(h.runnersDeclared ?? h.runnersObserved), h.vcpus ?? "?", `${f1(h.busy.mean)} / ${f1(h.busy.p95)} / ${f1(h.busy.peak)}`, pc(h.occupancyP95), pc(h.cpuDemandP95), h.need ? `${h.need.runners} / ${h.need.vcpus}` : "–", h.verdict]), [2, 3])}</div>
+        ${cap.starved.length ? `<p style="margin-top:3mm;font-size:9pt">Queued for a self-hosted label and never picked up by any runner (usually cancelled while waiting): ${cap.starved.slice(0, 4).map((x) => `${esc(x.labels)} ${n0(x.jobs)}`).join(" · ")}.</p>` : ""}
+        <p style="margin-top:2mm;font-size:9pt">"Need" keeps P95 at ${(cap.target * 100).toFixed(0)}% load. Declare each host in ci-fleet.json <code>hosts</code> (match, runners, vcpus, usd_month) for CPU demand and cost per busy runner-hour.</p>`);
+    }
   }
 
   const checks = runChecks(db, repo, o.prices);

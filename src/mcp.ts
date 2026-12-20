@@ -12,12 +12,14 @@ import { compare, cutAfterPrs } from "./compare.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
+import { ciCapacity, ciCapacityMarkdown, type HostSpec } from "./ci-capacity.ts";
+import { monthRows, monthsBack, monthsMarkdown } from "./months.ts";
 import { monthlyTrend } from "./dataroom.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
 import { alertText, DEFAULT_RULES, evaluate, metricsFor } from "./alerts.ts";
 
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; teams: Teams; version: string };
+type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; hosts?: HostSpec[]; teams: Teams; version: string };
 type Tool = { name: string; title: string; description: string; inputSchema: object; run: (a: any, c: Ctx) => { text: string; data?: unknown } };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -71,6 +73,18 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => { const { from, to } = span(a); const m = ciCost(c.db, repoOf(a, c), from, to, { periods: c.fleet, classes: c.classes });
       return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
+  },
+  {
+    name: "ci_capacity", title: "Self-hosted runner sizing",
+    description: "Self-hosted sizing per host: runners, busy runners (mean, and P95/peak from runner snapshots), runner occupancy, vCPU demand against the host's vCPUs, queue wait, cost per busy runner-hour and per CPU-hour, the runners and vCPUs needed to keep P95 at 80%, and jobs no runner ever picked up. A runner process is not a CPU: read occupancy and CPU demand together.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => { const { from, to } = span(a); const m = ciCapacity(c.db, repoOf(a, c), from, to, { classes: c.classes, hosts: c.hosts, periods: c.fleet }); return { text: ciCapacityMarkdown(m), data: m }; },
+  },
+  {
+    name: "month_by_month", title: "Month by month",
+    description: "The last N calendar months side by side (the current one to date): PRs opened, merged, closed without merging, lead time P50/P90, merge-queue yield, agent spend, cost per merged change and its P50/P90/P99, spend that did not merge, CI runs, runner hours, failure share and CI cost — with agent-data coverage per month, so months whose session logs are gone are read for delivery and CI only.",
+    inputSchema: { type: "object", properties: { ...repoProp, months: { type: "number", description: "How many months (default 3, max 12)" } } },
+    run: (a, c) => { const rows = monthRows(c.db, repoOf(a, c), c.prices, monthsBack(Math.min(12, Math.max(2, Number(a.months ?? 3)))), { fleet: c.fleet, classes: c.classes }); return { text: monthsMarkdown(rows), data: rows }; },
   },
   {
     name: "merge_queue_health", title: "Merge-queue health",

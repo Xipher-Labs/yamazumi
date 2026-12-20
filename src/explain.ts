@@ -4,7 +4,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { loadPricer, type Usage } from "./pricing.ts";
 import type { ChangeDetail } from "./breakdown.ts";
-import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import { ciCostAll, type RunnerClass } from "./ci-cost.ts";
 import type { FleetPeriod } from "./report.ts";
 
 export type SessionShare = { tool: string; session: string; role: string; via: "direct" | "coordination"; usd: number; calls: number; hours: number; avgContextK: number; model: string };
@@ -50,7 +50,10 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   };
   collect(db.prepare(`${groupSql} FROM llm_calls c JOIN call_attr a USING(tool, call_id)
       WHERE a.pr_number=? AND a.rule IN ('1-branch','2-orca-dispatch','3-worktree','4-session') GROUP BY 1, 2, 3`).all(number) as any[], "direct", () => 1);
-  collect(db.prepare(`${groupSql}, ca.share FROM llm_calls c JOIN call_attr a USING(tool, call_id) JOIN coord_alloc ca ON ca.tool = c.tool AND ca.session_id = c.session_id
+  // CROSS JOIN fixes the order (allocation -> its sessions' calls -> their attribution); left to
+  // itself SQLite walks every attributed call of the tool.
+  collect(db.prepare(`${groupSql}, ca.share FROM coord_alloc ca CROSS JOIN llm_calls c ON ca.tool = c.tool AND ca.session_id = c.session_id
+      CROSS JOIN call_attr a ON a.tool = c.tool AND a.call_id = c.call_id
       WHERE ca.pr_number=? AND a.rule = '5-coordination' GROUP BY 1, 2, 3`).all(number) as any[], "coordination", (r) => r.share);
   sessions.sort((a, b) => b.usd - a.usd);
 
@@ -66,9 +69,8 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   const prRuns = db.prepare("SELECT workflow, substr(created_at, 1, 10) d FROM ci_runs WHERE repo=? AND pr_number=? AND status='completed'").all(repo, number) as any[];
   let ciUsd: number | null = null;
   if (prRuns.length) {
-    const days = prRuns.map((r) => r.d).sort();
-    const model = ciCost(db, repo, days[0], new Date(Date.parse(days[days.length - 1]) + 864e5).toISOString().slice(0, 10), ciCfg);
-    ciUsd = prRuns.reduce((a, r) => a + model.perRunUsd(r.workflow, r.d), 0);
+    const model = ciCostAll(db, repo, ciCfg);
+    ciUsd = model ? prRuns.reduce((a, r) => a + model.perRunUsd(r.workflow, r.d), 0) : null;
   }
   const end = pr.merged_at ?? pr.closed_at;
   const hoursOpen = end ? (Date.parse(end) - Date.parse(pr.created_at)) / 36e5 : null;

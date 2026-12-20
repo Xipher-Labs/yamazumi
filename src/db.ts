@@ -109,7 +109,14 @@ CREATE TABLE IF NOT EXISTS ci_jobs (
   labels TEXT,
   PRIMARY KEY (repo, job_id)
 );
+CREATE INDEX IF NOT EXISTS ix_runs_pr ON ci_runs(repo, pr_number);
 CREATE TABLE IF NOT EXISTS ci_days (repo TEXT NOT NULL, day TEXT NOT NULL, runs INTEGER, PRIMARY KEY (repo, day));
+-- Snapshots of the repository's self-hosted runners (one row per runner per snapshot): exact
+-- runner counts and busy runners over time, for sizing.
+CREATE TABLE IF NOT EXISTS ci_runner_samples (
+  repo TEXT NOT NULL, ts TEXT NOT NULL, runner TEXT NOT NULL, status TEXT, busy INTEGER, labels TEXT,
+  PRIMARY KEY (repo, ts, runner)
+);
 -- Billed usage from the GitHub billing API (Actions minutes and storage, Copilot, ...)
 CREATE TABLE IF NOT EXISTS billing_usage (
   org TEXT NOT NULL,

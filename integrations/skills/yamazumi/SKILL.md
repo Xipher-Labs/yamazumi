@@ -20,7 +20,11 @@ CLI (`yamazumi …`, or `npx yamazumi …`, or `node src/cli.ts …` from a clon
    for the PR, the token mix and the drivers.
 4. Before quoting numbers, run `attribution_checks` / `yamazumi check`. If an invariant failed,
    say so: the numbers are not reliable until it is fixed.
-5. For a process change, use `compare_before_after` / `yamazumi compare --cut <time>` or
+5. For trends, use `month_by_month` / `yamazumi months --months 3`. Check each month's agent-data
+   coverage first: under 60% means session logs are gone, so compare delivery and CI there, not cost.
+6. For CI, use `ci_cost` (time and dollars), `merge_queue_health` and `ci_capacity` (self-hosted
+   sizing: occupancy and vCPU demand side by side; P95 needs runner snapshots).
+7. For a process change, use `compare_before_after` / `yamazumi compare --cut <time>` or
    `--cut-after-prs 1,2,3`. Compare at least a week on each side.
 
 ## Reporting rules
@@ -29,10 +33,14 @@ CLI (`yamazumi …`, or `npx yamazumi …`, or `node src/cli.ts …` from a clon
 - Quote percentiles (P50, P90, P99), not averages, for cost per change.
 - Report work that did not merge (open, closed, reverted, after-close, no PR). Do not drop it.
 - An unknown price is missing, never zero.
+- Busy runners ÷ runners is not utilization when runners share a host; quote CPU demand too.
 - Describe the delivery system, never rank people. Use "the verification step took 8 of 20
   minutes", not "the agent is slow".
 
 ## Outputs for people
+
+- `yamazumi up`: collect, then a local dashboard on http://127.0.0.1:8788 (`/report?days=90`,
+  `/report.pdf`).
 
 - `yamazumi report --repo R --html r.html --pdf r.pdf`: print-ready report in the Yamazumi look.
 - `yamazumi export:dataroom --repo R --out dir`: data-room bundle (report, metrics.json,

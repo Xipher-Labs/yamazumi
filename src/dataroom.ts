@@ -22,6 +22,7 @@ import { runChecks } from "./checks.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import type { HostSpec } from "./ci-capacity.ts";
 
 const DOCS = new URL("../docs/", import.meta.url).pathname;
 const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
@@ -47,12 +48,12 @@ export function monthlyTrend(db: DatabaseSync, repo: string, prices: string, o: 
   return rows.join("\n") + "\n";
 }
 
-export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string; from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; teams?: Teams; title?: string; dimensions?: string[]; pdf?: (html: string, pdf: string) => void }) {
+export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string; from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; hosts?: HostSpec[]; teams?: Teams; title?: string; dimensions?: string[]; pdf?: (html: string, pdf: string) => void }) {
   mkdirSync(o.out, { recursive: true });
   const files: Record<string, string> = {};
   const write = (name: string, body: string | Buffer) => { writeFileSync(join(o.out, name), body); files[name] = sha(body); };
 
-  const html = htmlReport(db, repo, { from: o.from, to: o.to, prices: o.prices, fleet: o.fleet, classes: o.classes, teams: o.teams, title: o.title, dimensions: o.dimensions });
+  const html = htmlReport(db, repo, { from: o.from, to: o.to, prices: o.prices, fleet: o.fleet, classes: o.classes, hosts: o.hosts, teams: o.teams, title: o.title, dimensions: o.dimensions });
   write("report.html", html);
   try {
     (o.pdf ?? printPdf)(join(o.out, "report.html"), join(o.out, "report.pdf"));
