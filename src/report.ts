@@ -120,7 +120,8 @@ export function report(db: DatabaseSync, repo: string, from: string, to: string,
   return out.join("\n");
 }
 
-const minutes = (a: string, b: string) => `(julianday(${b}) - julianday(${a})) * 1440`;
+// Skipped and early-cancelled jobs can report completed_at before started_at: count them as zero.
+const minutes = (a: string, b: string) => `max(0, (julianday(${b}) - julianday(${a})) * 1440)`;
 
 /** CI time and cost: GitHub Actions runs (all), jobs (sampled) and billed usage. */
 function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fleetUsdMonth?: number): string[] {

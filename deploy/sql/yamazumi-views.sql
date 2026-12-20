@@ -81,8 +81,8 @@ WITH r AS (
   SELECT week, count(*) / nullif(sum(jobs_sampled), 0) AS scale FROM r WHERE status = 'completed' GROUP BY week
 ), j AS (
   SELECT r.week, j.hosted, j.conclusion,
-         TIMESTAMPDIFF(SECOND, j.started_at, j.completed_at) / 3600.0 AS runner_h,
-         TIMESTAMPDIFF(SECOND, j.created_at, j.started_at) / 60.0 AS queue_min
+         GREATEST(0, TIMESTAMPDIFF(SECOND, j.started_at, j.completed_at)) / 3600.0 AS runner_h,
+         GREATEST(0, TIMESTAMPDIFF(SECOND, j.created_at, j.started_at)) / 60.0 AS queue_min
   FROM yz_ci_jobs j JOIN r ON r.repo = j.repo AND r.run_id = j.run_id WHERE j.started_at IS NOT NULL
 )
 SELECT r.week, count(*) AS runs,
