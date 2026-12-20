@@ -10,6 +10,10 @@ A measurement framework and a small local CLI for agentic software delivery.
   push agent, and a self-hosted hub.
 - **CI**: [docs/CI.md](docs/CI.md) — GitHub Actions runs, sampled jobs and billed usage:
   runner hours, queue wait, failed and re-run share, and cost per merged PR.
+- **Release plan**: [docs/RELEASE.md](docs/RELEASE.md) — from private repo to a public v0:
+  frontend, change contract, packaging and the owner's decisions.
+- **Brand and frontend**: [docs/brand/](docs/brand/) (manual v3.1, logo) and [web/](web/)
+  (landing, reports and docs prototype; `node web/build.cjs && node web/test-ui.cjs`).
 - **Attribution method**: [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) — how agent tokens are
   counted once and charged to pull requests.
 

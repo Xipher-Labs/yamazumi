@@ -4,3 +4,4 @@ out/
 *.db-*
 .env*
 !.env.example
+web/Yamazumi.html

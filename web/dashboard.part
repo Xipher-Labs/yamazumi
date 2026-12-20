@@ -1,0 +1,39 @@
+<section id="reports" class="wrap" aria-labelledby="report-title" hidden>
+<div class="dbhead"><div><p id="sourceText">Ejemplo simulado</p><h1 id="report-title">Reporte de entrega</h1></div>
+<div class="dbactions"><button class="btn light" id="settings">Fuentes y calendario</button><input hidden type="file" id="file" accept=".csv,.json"><button class="btn" id="print">Imprimir o guardar PDF</button></div></div>
+<button hidden id="scheduleNote"></button><p id="errors" role="alert"></p>
+<div class="filters">
+<select id="freq" aria-label="Frecuencia"><option value="semana">Semanal</option><option value="catorce">Cada 14 días</option><option value="dos">Dos veces por semana</option><option selected value="mes">Mensual</option><option value="trimestre">Trimestral</option><option value="anio">Anual</option></select>
+<select id="repo" aria-label="Repositorio"></select>
+<button id="closed">Último cierre</button><div class="dbdate"><button id="prior" aria-label="Período anterior">‹</button><label id="pick"><span id="range"></span><input type="date" id="when" aria-label="Elegir una fecha del período"></label><button id="after" aria-label="Período siguiente">›</button></div>
+</div>
+<div class="landscape">
+<div class="leading"><p>Costo por cambio entregado</p><output id="unit" aria-live="polite"></output><p id="compare"></p><p id="basis"></p></div>
+<figure class="ridge"><figcaption>Gasto en USD <span id="step"></span></figcaption><canvas tabindex="0" id="series" role="slider" aria-label="Gasto en el período. Usá las flechas para recorrerlo." aria-valuemin="1"></canvas><output id="cursor"></output></figure>
+</div>
+<div id="numbers"></div>
+<p id="complete"></p>
+<div id="tablebar"><h2>Detalle del período</h2><button id="download">Exportar CSV ↓</button></div>
+<div class="scroller"><table><thead><tr><th>Fecha</th><th>Cambios</th><th>Tokens</th><th>Gasto en USD</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details class="help"><summary>Fuentes y cálculo</summary>
+<p><a href="#docs-data" style="text-decoration:underline">Ver documentación y formato de datos →</a></p><p>Los datos de demostración son ficticios. Podés reemplazarlos con un CSV o JSON local. El reporte se calcula en el navegador. Al recargar vuelve la fuente inicial.</p>
+<p>Cada fila representa un cambio producido. El gasto suma el costo directo y la coordinación. El costo unitario divide este total por los cambios vigentes a los 30 días. Si quedan casos abiertos, la cifra y el yield quedan pendientes. Los períodos anuales y trimestrales se calculan con los cambios individuales.</p>
+<p>La fecha corresponde al día de producción en Buenos Aires. Las semanas empiezan el lunes. Cada 14 días se cuenta desde el lunes 5 de enero de 2026. Los dos cortes semanales se hacen al terminar miércoles y domingo.</p>
+<div class="dbactions"><button class="btn light" id="template">Descargar CSV de muestra</button><button class="btn light" id="demo">Restaurar fuente inicial</button></div></details>
+</section>
+<dialog id="setup" aria-labelledby="setupTitle">
+<div class="sideTop"><span>Yamazumi / Demostración</span><button id="leave" aria-label="Cerrar configuración">×</button></div>
+<h2 id="setupTitle">Fuentes y calendario</h2>
+<div class="modes"><button id="sourcesTab" aria-pressed="true" aria-controls="sourceList">Fuentes</button><button id="timesTab" aria-pressed="false" aria-controls="timetable">Calendario</button></div>
+<section id="sourceList">
+<p>Elegí qué servicios usaría tu equipo. Esta vista simula la conexión y conserva los datos del reporte.</p>
+<div id="providers"></div>
+<div class="sideBottom"><button class="btn" id="nextStep">Ver calendario %%ARROW%%</button><button id="choose">Importar CSV o JSON</button></div>
+</section>
+<section id="timetable" hidden>
+<p>Elegí los informes que se prepararían al terminar cada período. La fecha indica la próxima generación, a las 09:00 de Buenos Aires.</p>
+<div id="dates"></div>
+<p id="selection" aria-live="polite"></p>
+<button class="btn" id="applyPlan">Aplicar a la maqueta %%ARROW%%</button>
+</section>
+</dialog>

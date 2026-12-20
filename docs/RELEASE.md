@@ -1,0 +1,90 @@
+# Release plan: from private repo to a public v0
+
+Status: proposal, 2026-12-20. Nothing here is published until the owner confirms each
+outward step (npm, container registry, public repository).
+
+## What exists and what the frontend handoff adds
+
+| Piece | Today | Frontend handoff v3.1 (`docs/FRONTEND-HANDOFF.md`) |
+|---|---|---|
+| Collection | CLI: agentsview, OTel, Orca, GitHub, Actions, billing | Same sources, named as connectors with states (not set up, authorizing, syncing, up to date, incomplete, revoked) |
+| Attribution and metrics | Ledger, 6-rule attribution, coordination allocation, DuPont identity, CI, DORA from promotions | The same identity: overhead × intensity ÷ yield. Yield measured after an observation window |
+| Team mode | Hub container (SQLite, per-member tokens) + metadata-only push agent | One server with workspaces, scheduler and API `/api/v1/workspaces/{id}` |
+| UI | Grafana over DevLake, Markdown reports | Self-contained landing, reports and docs (`web/`), no dependencies, deterministic demo |
+| Distribution | `node src/cli.ts` from a clone | Public repo, `docker compose up`, docs built from versioned Markdown |
+
+The handoff's server and the hub are the same component. The plan grows the hub instead
+of adding a second service. DevLake and Grafana stay optional extensions
+(`YZ_DEVLAKE_URL`, `YZ_GRAFANA_URL`), as the handoff already proposes.
+
+## Gaps to close before v0
+
+1. **Change contract.** The UI imports one row per change:
+   `id,fecha,repo,directo,coordinacion,tokens,minutos,estado`. Yamazumi needs
+   `export:changes` (CSV and JSON) from the ledger, plus workspace, observation date,
+   provenance, coverage and rule version for the service.
+2. **Change state with an observation window.** `vigente` (delivered and kept),
+   `descartado` (closed without merging, or reverted), `pendiente` (still inside the window,
+   `YZ_RETENTION_DAYS`, default 30). Needs the revert and hotfix classifier that is
+   already on the list. Until a revert rule is testable, merged changes inside the window
+   stay `pendiente`, and yield and cost per delivery are withheld, as the handoff asks.
+3. **Unknown is not zero.** Unattributed spend and coverage are shown on their own; a
+   missing cost is "no data", never 0.
+4. **Hub serves the UI.** `GET /` landing, `/demo` synthetic demo, `/app/reportes` real data
+   from the hub's own database, `/docs` built from `docs/`.
+5. **Scheduler.** Preliminary report the day after each cut at `YZ_REPORT_TIME`, final
+   report when the window closes, versioned and idempotent per workspace, scope,
+   frequency, start and rule version. HTML, CSV and PDF from the same snapshot.
+6. **Configuration from one schema.** `YZ_*` variables (handoff § 3) validated at start;
+   `.env.example` and the docs table generated from the same schema.
+
+## Distribution
+
+| Channel | For | Work |
+|---|---|---|
+| npm `yamazumi` (`npx yamazumi`) | Individuals: CLI and push agent | Build `src/*.ts` to JS on publish. Node does not strip types inside `node_modules`. Keep zero runtime dependencies |
+| Container image on GHCR | Teams: hub + UI | Existing Dockerfile; multi-arch build in CI |
+| `compose.yaml` at the repo root | Teams: hub, optional collector, optional DevLake | Profiles: `hub` (default), `otel`, `devlake` |
+| agentsview | Local collection | Separate Go binary. `yamazumi init` detects it, or prints the verified install command |
+
+The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
+
+## Repository hygiene for a public release
+
+- Files: README with screenshot and quick start, LICENSE (MIT, code), NOTICE (fonts under
+  OFL, mark and engraving reserved), CONTRIBUTING, SECURITY, CHANGELOG.
+- CI on every PR:
+  - unit tests for attribution, coordination allocation, CI sampling and the metrics
+    identity;
+  - the frontend's `node web/build.cjs && node web/test-ui.cjs`;
+  - link check;
+  - example validation;
+  - a clean-clone install run.
+- Release: tag `vX.Y.Z`, publish npm and GHCR from CI with provenance, CHANGELOG entry,
+  metric rule version recorded in every report.
+- Fixtures: synthetic only.
+  - Expected values from the handoff: the two-row October 2025 fixture gives USD 10.00 per
+    delivery, 50% yield, 40,000 tokens and 30 min median.
+  - The October 2026 demo gives 143 produced, 116 kept, USD 806.01 total and USD 6.95 per
+    delivery.
+- Exclusions: the `out/` directory, Licitar data, private configuration and credentials
+  never enter public artifacts.
+
+## Phases
+
+| Phase | Scope | Exit check |
+|---|---|---|
+| 0.1 | `web/` in the repo, `export:changes`, the hub serves the UI with real data, tests and CI | Licitar's week renders in the UI from the hub; CI green |
+| 0.2 | JS build, private npm dry run, GHCR image, root `compose.yaml`, `YZ_*` schema, docs from Markdown | Clean clone to first report using only the docs |
+| 0.3 | Observation window and change states, revert rule, scheduler, HTML/CSV/PDF snapshots | Two consecutive weekly closes reproduce by hand |
+| v0 (public) | Legal checks, another person runs the clean-clone test, owner confirms | Owner confirms the organization, repository visibility, npm and GHCR |
+
+## Decisions for the owner
+
+1. Where the public repository lives (personal account or an organization), and whether
+   the domain and site come with v0.
+2. Rights over the mountain engraving and the mark. Fonts are OFL and redistributable.
+3. Language: the brand and UI are Spanish, the code docs are English. Both, or one
+   primary?
+4. Self-hosted only for v0, or a hosted "connect my team" service later? The handoff's
+   connector flow implies a hosted option, so it changes auth and privacy scope.
