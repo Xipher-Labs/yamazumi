@@ -71,7 +71,20 @@ services:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
       - ${YAMAZUMI_DATA}/otel:/data
 
+  # Team mode (docker compose --profile team up -d): members push usage metadata here.
+  # Put a TLS reverse proxy in front before exposing it beyond localhost.
+  yamazumi-hub:
+    profiles: [team]
+    build: ..
+    restart: unless-stopped
+    ports: ["127.0.0.1:8787:8787"]
+    environment:
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    command: ["hub", "serve", "--host", "0.0.0.0", "--db", "/data/hub.db", "--members", "/data/hub-members.json", "--repo", "${YAMAZUMI_REPO:-}"]
+    volumes: [hub-data:/data]
+
 volumes:
+  hub-data:
   mysql-storage:
   grafana-storage:
   devlake-log:

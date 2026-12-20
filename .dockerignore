@@ -1,0 +1,6 @@
+.git
+out
+node_modules
+deploy/.env
+*.db
+*.db-*

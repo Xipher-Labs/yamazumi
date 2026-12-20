@@ -99,6 +99,8 @@ function migrate(db: DatabaseSync): void {
     ["request_id", "TEXT"],                    // provider request id, shared by both sources
     ["cost_usd", "REAL"],                      // cost reported by the agent itself (otel only)
     ["query_source", "TEXT"],                  // why the agent called the model (otel only)
+    ["member", "TEXT"],                        // team mode: who pushed this call (hub only)
+    ["machine", "TEXT"],                       // team mode: which machine pushed it (hub only)
   ];
   for (const [name, def] of add) if (!cols.has(name)) db.exec(`ALTER TABLE llm_calls ADD COLUMN ${name} ${def}`);
   db.exec("CREATE INDEX IF NOT EXISTS llm_calls_request ON llm_calls(tool, request_id)");

@@ -13,7 +13,10 @@ import { collectAgentsview } from "./collectors/agentsview.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
-import { writeFileSync } from "node:fs";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { platform } from "node:os";
+import { addMember, loadAgentConfig, pushToHub, saveAgentConfig, serveHub } from "./team.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
@@ -36,19 +39,100 @@ const { values, positionals } = parseArgs({
     collector: { type: "string", default: "native" }, // native (Yamazumi parsers) | agentsview
     "agentsview-db": { type: "string", default: join(homedir(), ".agentsview/sessions.db") },
     "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
+    hub: { type: "string" },
+    token: { type: "string" },
+    days: { type: "string", default: "3" },
+    host: { type: "string", default: "127.0.0.1" },
+    port: { type: "string", default: "8787" },
+    members: { type: "string", default: join(homedir(), ".local/share/yamazumi/hub-members.json") },
+    "agent-config": { type: "string", default: join(homedir(), ".config/yamazumi/agent.json") },
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
 
 const cmd = positionals[0];
+const sub = positionals[1];
+const cli = new URL(import.meta.url).pathname;
+if (!cmd) {
+  console.error(`usage:
+  yamazumi collect | collect:{local,agentsview,otel,orca,github} | attribute | report | export:devlake --repo owner/name
+  yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
+  yamazumi agent run|push --repo owner/name
+  yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
+  yamazumi hub add-member <name>`);
+  process.exit(1);
+}
+
+// ------------------------------------------------------------------ team mode
+if (cmd === "hub" && sub === "add-member") {
+  const name = positionals[2];
+  if (!name) throw new Error("usage: yamazumi hub add-member <name>");
+  const token = addMember(values.members!, name);
+  console.log(`member ${name} added. Token (shown once):\n${token}`);
+  process.exit(0);
+}
+if (cmd === "agent" && sub === "install") {
+  // Saves hub credentials (0600) and installs a 15-minute background job (launchd/systemd).
+  if (!values.hub || !values.token || !values.repo) throw new Error("usage: yamazumi agent install --hub URL --token T --repo owner/name");
+  saveAgentConfig(values["agent-config"]!, { hub: values.hub, token: values.token });
+  const args = [process.execPath, cli, "agent", "run", "--repo", values.repo, "--collector", values.collector!, "--agentsview-db", values["agentsview-db"]!];
+  if (platform() === "darwin") {
+    const plist = join(homedir(), "Library/LaunchAgents/dev.yamazumi.agent.plist");
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>dev.yamazumi.agent</string>
+  <key>ProgramArguments</key><array>${args.map((a) => `<string>${a.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</string>`).join("")}</array>
+  <key>StartInterval</key><integer>900</integer>
+  <key>RunAtLoad</key><true/>
+  <key>StandardErrorPath</key><string>${join(homedir(), ".local/share/yamazumi/agent.log")}</string>
+</dict></plist>
+`;
+    mkdirSync(join(homedir(), "Library/LaunchAgents"), { recursive: true });
+    writeFileSync(plist, xml);
+    try { execFileSync("launchctl", ["unload", plist], { stdio: "ignore" }); } catch { /* not loaded */ }
+    execFileSync("launchctl", ["load", plist]);
+    console.log(`installed ${plist}`);
+  } else {
+    const dir = join(homedir(), ".config/systemd/user");
+    mkdirSync(dir, { recursive: true });
+    const q = (a: string) => `"${a.replace(/(["\\])/g, "\\$1")}"`;
+    writeFileSync(join(dir, "yamazumi-agent.service"), `[Unit]\nDescription=Yamazumi agent push\n\n[Service]\nType=oneshot\nExecStart=${args.map(q).join(" ")}\n`);
+    writeFileSync(join(dir, "yamazumi-agent.timer"), `[Unit]\nDescription=Yamazumi agent push every 15 minutes\n\n[Timer]\nOnBootSec=2min\nOnUnitActiveSec=15min\n\n[Install]\nWantedBy=timers.target\n`);
+    execFileSync("systemctl", ["--user", "daemon-reload"]);
+    execFileSync("systemctl", ["--user", "enable", "--now", "yamazumi-agent.timer"]);
+    console.log(`installed ${dir}/yamazumi-agent.timer`);
+  }
+  process.exit(0);
+}
+
 const db = openDb(values.db!);
+if (cmd === "hub" && sub === "serve") {
+  // Optional --repo: recompute attribution (and export to DevLake if configured) after pushes.
+  let timer: NodeJS.Timeout | null = null;
+  const recompute = () => {
+    if (!values.repo) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(async () => {
+      try {
+        const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+        await collectGithub(db, values.repo!, since);
+        attribute(db, values.repo!);
+        console.error("[hub] pull requests refreshed, attribution recomputed");
+      } catch (e) { console.error("[hub] recompute failed", e); }
+    }, 60_000);
+  };
+  serveHub(db, values.members!, values.host!, Number(values.port), recompute);
+} else {
 const repo = values.repo;
 if (!repo) throw new Error("--repo owner/name is required");
+const agentRun = cmd === "agent" && sub === "run";
+const collectAll = cmd === "collect" || agentRun;
 
-if (cmd === "collect:agentsview" || (cmd === "collect" && values.collector === "agentsview")) {
+if (cmd === "collect:agentsview" || (collectAll && values.collector === "agentsview")) {
   collectAgentsview(db, values["agentsview-db"]!, repo);
 }
-if (cmd === "collect:local" || (cmd === "collect" && values.collector === "native")) {
+if (cmd === "collect:local" || (collectAll && values.collector === "native")) {
   const claudeRoots = values["claude-root"] ?? [join(homedir(), ".claude/projects")];
   const codexRoots = values["codex-root"] ?? [join(homedir(), ".codex/sessions")];
   const [k, nShards] = values.shard!.split("/").map(Number);
@@ -56,14 +140,14 @@ if (cmd === "collect:local" || (cmd === "collect" && values.collector === "nativ
   await collectClaude(db, claudeRoots.filter(existsSync), repo, console.error, sel);
   await collectCodex(db, codexRoots.filter(existsSync), repo, console.error, sel);
 }
-if (cmd === "collect" || cmd === "collect:otel") {
+if (collectAll || cmd === "collect:otel") {
   await collectOtel(db, values["otel-dir"]!);
 }
-if (cmd === "collect" || cmd === "collect:orca") {
+if (collectAll || cmd === "collect:orca") {
   collectOrca(db, values["orca-dir"]!);
 }
 if (cmd === "collect" || cmd === "collect:github") {
-  collectGithub(db, repo, values.since!);
+  await collectGithub(db, repo, values.since!);
 }
 if (cmd === "attribute" || cmd === "report") {
   if (values["github-db"]) {
@@ -79,4 +163,8 @@ if (cmd === "attribute" || cmd === "report") {
 if (cmd === "export:devlake") {
   await exportDevlake(db, repo, values.prices!, values["devlake-env"]!);
 }
-if (!cmd) console.error("usage: yamazumi <collect|collect:local|collect:agentsview|collect:otel|collect:orca|collect:github|attribute|report|export:devlake> --repo owner/name");
+if (agentRun || (cmd === "agent" && sub === "push")) {
+  const cfg = values.hub && values.token ? { hub: values.hub, token: values.token } : loadAgentConfig(values["agent-config"]!);
+  await pushToHub(db, cfg.hub, cfg.token, Number(values.days));
+}
+}

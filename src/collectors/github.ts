@@ -29,7 +29,32 @@ const QUERY = `query($owner:String!,$name:String!,$cursor:String){
   }
 }`;
 
-export function collectGithub(db: DatabaseSync, repo: string, since: string, log = console.error) {
+// GITHUB_TOKEN (containers, hub) → GraphQL over fetch; otherwise the authenticated `gh` CLI.
+async function graphql(vars: Record<string, string | null>, log: (s: string) => void): Promise<any> {
+  const token = process.env.GITHUB_TOKEN;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      if (token) {
+        const res = await fetch("https://api.github.com/graphql", {
+          method: "POST",
+          headers: { authorization: `bearer ${token}`, "content-type": "application/json", "user-agent": "yamazumi" },
+          body: JSON.stringify({ query: QUERY, variables: vars }),
+        });
+        const j: any = await res.json();
+        if (!res.ok || j.errors) throw new Error(`GitHub GraphQL ${res.status}: ${JSON.stringify(j.errors ?? j).slice(0, 300)}`);
+        return j;
+      }
+      const args = ["api", "graphql", "-f", `query=${QUERY}`];
+      for (const [k, v] of Object.entries(vars)) if (v != null) args.push("-F", `${k}=${v}`);
+      return JSON.parse(execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }));
+    } catch (e) {
+      if (attempt === 3) throw e;
+      log(`[github] retry ${attempt + 1}`);
+    }
+  }
+}
+
+export async function collectGithub(db: DatabaseSync, repo: string, since: string, log = console.error) {
   const [owner, name] = repo.split("/");
   const up = db.prepare(`INSERT OR REPLACE INTO prs
     (repo,number,title,state,is_draft,author,head_ref,base_ref,created_at,merged_at,closed_at,additions,deletions,changed_files,commits,codex_rounds,reviews,comments,labels,review_tier,executor,primary_issue)
@@ -39,14 +64,7 @@ export function collectGithub(db: DatabaseSync, repo: string, since: string, log
   const upEv = db.prepare("INSERT OR IGNORE INTO pr_events(repo,number,kind,at,detail) VALUES (?,?,?,?,?)");
   let cursor: string | null = null, total = 0;
   for (;;) {
-    const args = ["api", "graphql", "-f", `query=${QUERY}`, "-F", `owner=${owner}`, "-F", `name=${name}`];
-    if (cursor) args.push("-F", `cursor=${cursor}`);
-    let out = "";
-    for (let attempt = 0; attempt < 4; attempt++) {
-      try { out = execFileSync("gh", args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 }); break; }
-      catch (e) { if (attempt === 3) throw e; log(`[github] retry ${attempt + 1}`); }
-    }
-    const page = JSON.parse(out).data.repository.pullRequests;
+    const page = (await graphql({ owner, name, cursor }, log)).data.repository.pullRequests;
     let older = false;
     db.exec("BEGIN");
     for (const pr of page.nodes) {
