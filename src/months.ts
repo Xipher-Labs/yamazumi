@@ -34,12 +34,31 @@ export function monthsBack(n: number, until = new Date(Date.now() + 864e5).toISO
   return out;
 }
 
+export type Period = { label: string; from: string; end: string };
+
+/** Calendar months as periods. */
 export function monthRows(db: DatabaseSync, repo: string, prices: string, months: string[], o: { fleet?: FleetPeriod[]; classes?: RunnerClass[]; until?: string } = {}): MonthRow[] {
+  return periodRows(db, repo, prices, months.map((m) => ({ label: m, from: m + "-01", end: next(m) + "-01" })), o);
+}
+
+/** The last `n` periods of `days` days each, the newest ending at `until` (exclusive). */
+export function spansBack(days: number, n: number, until = new Date(Date.now() + 864e5).toISOString().slice(0, 10)): Period[] {
+  const out: Period[] = [];
+  const md = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  for (let k = n - 1; k >= 0; k--) {
+    const end = Date.parse(until) - k * days * 864e5, from = end - days * 864e5;
+    out.push({ label: `${md(from)} to ${md(end - 864e5)}`, from: new Date(from).toISOString().slice(0, 10), end: new Date(end).toISOString().slice(0, 10) });
+  }
+  return out;
+}
+
+/** Any list of periods side by side (`month` holds the period's label). */
+export function periodRows(db: DatabaseSync, repo: string, prices: string, periods: Period[], o: { fleet?: FleetPeriod[]; classes?: RunnerClass[]; until?: string } = {}): MonthRow[] {
   const until = o.until ?? new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   const promo = `(coalesce(head_ref, '') LIKE 'release/%' OR coalesce(head_ref, '') IN (SELECT DISTINCT base_ref FROM prs WHERE repo=$repo AND base_ref IS NOT NULL))`;
   const ciDays = new Set((db.prepare("SELECT day FROM ci_days WHERE repo=?").all(repo) as any[]).map((r) => r.day));
-  return months.map((m) => {
-    const from = m + "-01", end = next(m) + "-01", to = end < until ? end : until;
+  return periods.map(({ label: m, from, end }) => {
+    const to = end < until ? end : until;
     const days = (Date.parse(to) - Date.parse(from)) / 864e5;
     const p = { $repo: repo, $from: from, $to: to };
     const opened = (db.prepare(`SELECT count(*) n FROM prs WHERE repo=$repo AND created_at >= $from AND created_at < $to AND NOT ${promo}`).get(p) as any).n;
@@ -110,6 +129,6 @@ export function monthsMarkdown(rows: MonthRow[]): string {
   const t = monthTable(rows);
   const low = rows.filter((r) => r.coverage != null && r.coverage < 0.6).map((r) => r.month);
   return [`| Metric | ${t.head.join(" | ")} |`, `|---|${t.head.map(() => "---").join("|")}|`, ...t.body.map((b) => `| ${b.join(" | ")} |`), "",
-    "Coverage is the share of merged changes with any attributed agent spend." + (low.length ? ` ${low.join(", ")} ha${low.length > 1 ? "ve" : "s"} low coverage: agent session logs for that period are gone from disk, so compare delivery and CI there, not agent cost.` : ""),
-    rows.some((r) => !r.ciCovered) ? "CI marked partial: runs were not collected for every day of the month (`yamazumi collect:ci --ci-since YYYY-MM-DD`)." : ""].filter((x) => x !== "").join("\n");
+    "Coverage is the share of merged changes with any attributed agent spend." + (low.length ? ` ${low.join(", ")} ha${low.length > 1 ? "ve" : "s"} low coverage: agent session logs are gone from disk, so compare delivery and CI there, not agent cost.` : ""),
+    rows.some((r) => !r.ciCovered) ? "CI marked partial: runs were not collected for every day of the period (`yamazumi collect:ci --ci-since YYYY-MM-DD`)." : ""].filter((x) => x !== "").join("\n");
 }
