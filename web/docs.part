@@ -1,49 +1,49 @@
 <div id="docs" class="wrap" hidden>
-<aside><a href="#docs">Primeros pasos</a><a href="#docs-install">Instalación</a><a href="#docs-env">Variables</a><a href="#docs-data">Primer reporte</a><a href="#docs-repo">Repositorio público</a><a href="#reportes">Ver reportes →</a></aside>
+<aside><a href="#docs">Getting started</a><a href="#docs-install">Installation</a><a href="#docs-env">Variables</a><a href="#docs-data">First report</a><a href="#docs-repo">Public repository</a><a href="#reports">View reports →</a></aside>
 <article>
-<div class="docintro"><div><p>Guía técnica / Borrador</p><h1>Primeros pasos</h1></div><div id="docpeak" aria-hidden="true"></div></div>
-<p>Probá Yamazumi con datos de ejemplo. Abrí este HTML en tu navegador y elegí <a href="#reportes">Ver reportes</a>. Podés recorrer la serie, cambiar la frecuencia y descargar el resultado sin crear una cuenta.</p>
-<section id="docs-install"><h2>Instalación</h2>
-<p>La maqueta funciona sin instalar nada. Si tenés el paquete de frontend, podés reconstruirla con Node.js 22 desde la carpeta que contiene el archivo de compilación.</p>
-<div class="snippet"><pre>node build.cjs</pre><button>Copiar</button></div>
-<p>Abrí el archivo <code>Yamazumi.html</code> generado en esa carpeta. La vista mensual de octubre de 2026 debería mostrar USD 6,95 por entrega.</p>
-<details><summary>Despliegue para equipos · Propuesta</summary>
-<p>Este flujo queda pendiente de implementación. La versión de servidor necesitaría Docker con Compose, un repositorio publicado y una plantilla de configuración. Los comandos ilustran el recorrido previsto desde la raíz del futuro repositorio.</p>
+<div class="docintro"><div><p>Technical guide / Draft</p><h1>Getting started</h1></div><div id="docpeak" aria-hidden="true"></div></div>
+<p>Try Yamazumi with sample data. Open this HTML file in your browser and choose <a href="#reports">View reports</a>. You can move through the series, change the frequency and download the result without creating an account.</p>
+<section id="docs-install"><h2>Installation</h2>
+<p>The prototype runs without installing anything. If you have the frontend package, you can rebuild it with Node.js 22 from the folder that contains the build file.</p>
+<div class="snippet"><pre>node build.cjs</pre><button>Copy</button></div>
+<p>Open the generated <code>Yamazumi.html</code> file in that folder. The monthly view for October 2026 should show USD 6.95 per delivery.</p>
+<details><summary>Team deployment · Proposal</summary>
+<p>This flow is not implemented yet. The server version would need Docker with Compose, a published repository and a configuration template. The commands show the intended path from the root of the future repository.</p>
 <div class="snippet"><pre>cp .env.example .env
 docker compose up -d
-docker compose ps</pre><button>Copiar</button></div>
-<p>Antes del arranque, completá la configuración de tu equipo en el servidor. El resultado esperado es un servicio saludable y un primer informe de prueba. Para detenerlo se propone <code>docker compose down</code>.</p></details>
+docker compose ps</pre><button>Copy</button></div>
+<p>Before starting, fill in your team's configuration on the server. The expected result is a healthy service and a first test report. To stop it, the proposal is <code>docker compose down</code>.</p></details>
 </section>
-<section id="docs-env"><h2>Variables de entorno</h2>
-<p>Configuración propuesta para el servidor. La maqueta ignora estas variables. Los valores de ejemplo sirven para definir el contrato con el equipo de desarrollo.</p>
+<section id="docs-env"><h2>Environment variables</h2>
+<p>Proposed server configuration. The prototype ignores these variables. The example values define the contract with the development team.</p>
 <div class="snippet"><pre id="envSample">YZ_MODE=demo
-YZ_TIMEZONE=America/Argentina/Buenos_Aires
-YZ_SCHEDULES=semana,catorce,mes,trimestre,anio
+YZ_TIMEZONE=UTC
+YZ_SCHEDULES=week,fortnight,month,quarter,year
 YZ_REPORT_TIME=09:00
 YZ_RETENTION_DAYS=30
-YZ_REPOS=ejemplo/core,ejemplo/web
+YZ_REPOS=example/core,example/web
 YZ_SOURCES=github,actions,otel
 YZ_DATABASE_URL_FILE=
-YZ_GITHUB_AUTH_FILE=</pre><button>Copiar</button></div>
+YZ_GITHUB_AUTH_FILE=</pre><button>Copy</button></div>
 <dl>
-<dt>YZ_MODE</dt><dd>Obligatoria. Usá <code>demo</code> para datos ficticios o <code>team</code> para servicios autorizados.</dd>
-<dt>YZ_TIMEZONE · YZ_REPORT_TIME</dt><dd>Zona horaria y hora local de preparación del informe, el día posterior al corte.</dd>
-<dt>YZ_SCHEDULES</dt><dd>Frecuencias separadas por comas. Agregá <code>dos</code> para generar informes al terminar el miércoles y el domingo.</dd>
-<dt>YZ_RETENTION_DAYS</dt><dd>Ventana para comprobar si un cambio sigue vigente. Valor inicial de 30 días.</dd>
-<dt>YZ_REPOS · YZ_SOURCES</dt><dd>Repositorios y orígenes habilitados en modo equipo. Vinculá cada evento de consumo a un cambio una sola vez.</dd>
-<dt>YZ_DATABASE_URL_FILE · YZ_GITHUB_AUTH_FILE</dt><dd>Rutas locales del servidor para la conexión a la base y la autorización de GitHub. Mantené las credenciales fuera de la web y del repositorio.</dd>
+<dt>YZ_MODE</dt><dd>Required. Use <code>demo</code> for fictional data or <code>team</code> for authorized services.</dd>
+<dt>YZ_TIMEZONE · YZ_REPORT_TIME</dt><dd>Time zone and local time at which the report is prepared, the day after the cutoff.</dd>
+<dt>YZ_SCHEDULES</dt><dd>Comma-separated frequencies. Add <code>split-week</code> to generate reports at the end of Wednesday and Sunday.</dd>
+<dt>YZ_RETENTION_DAYS</dt><dd>Window for checking whether a change is still kept. Default of 30 days.</dd>
+<dt>YZ_REPOS · YZ_SOURCES</dt><dd>Repositories and sources enabled in team mode. Link each usage event to a change only once.</dd>
+<dt>YZ_DATABASE_URL_FILE · YZ_GITHUB_AUTH_FILE</dt><dd>Local server paths for the database connection and the GitHub authorization. Keep credentials out of the web client and the repository.</dd>
 </dl>
 </section>
-<section id="docs-data"><h2>Primer reporte</h2>
-<p>En <a href="#reportes">Reportes</a>, elegí «Fuentes y calendario» y después «Importar CSV o JSON». Probá con <button id="exampleFile">este CSV de dos cambios</button>. Seleccioná octubre de 2025.</p>
-<div class="snippet"><pre id="exampleText">id,fecha,repo,directo,coordinacion,tokens,minutos,estado
-pr-1,2025-10-02,core,5,1,22000,40,vigente
-pr-2,2025-10-03,core,3,1,18000,20,descartado</pre><button>Copiar</button></div>
-<p>Los dos cambios costaron USD 10 en total. Solo uno perduró. El reporte debe indicar un yield del 50 %, una latencia mediana de 30 minutos y USD 10 por entrega.</p>
-<details><summary>Si faltan resultados</summary><p>Revisá que la cabecera coincida, que los decimales usen punto y que cada par de repositorio e identificador sea único. Un cambio pendiente o con menos de 30 días de observación deja el costo por entrega sin confirmar. Para volver a la demo, recargá la página.</p></details>
+<section id="docs-data"><h2>First report</h2>
+<p>In <a href="#reports">Reports</a>, choose “Sources and schedule” and then “Import CSV or JSON”. Try <button id="exampleFile">this two-change CSV</button>. Select October 2025.</p>
+<div class="snippet"><pre id="exampleText">id,date,repo,direct_usd,coordination_usd,tokens,minutes,status
+pr-1,2025-10-02,core,5,1,22000,40,kept
+pr-2,2025-10-03,core,3,1,18000,20,discarded</pre><button>Copy</button></div>
+<p>The two changes cost USD 10 in total. Only one was kept. The report should show a 50% yield, a median latency of 30 minutes and USD 10.00 per delivery.</p>
+<details><summary>If results are missing</summary><p>Check that the header matches, that decimals use a point and that each repository and id pair is unique. A pending change, or one with fewer than 30 days of observation, leaves the cost per delivery unconfirmed. To return to the demo, reload the page.</p></details>
 </section>
-<section id="docs-repo"><h2>Repositorio público</h2>
-<p>La URL oficial está pendiente de publicación. El repositorio reunirá el método, el código de referencia, la guía de instalación, la plantilla de variables, los conectores y los ejemplos reproducibles.</p>
-<p>El sitio y el repositorio compartirán la misma documentación versionada. Cada versión indicará qué fuentes están disponibles y qué permisos requieren.</p>
-<a href="#reportes" class="btn">Probar el reporte %%ARROW%%</a></section>
+<section id="docs-repo"><h2>Public repository</h2>
+<p>The code lives at <a href="https://github.com/Xipher-Labs/yamazumi" style="text-decoration:underline">github.com/Xipher-Labs/yamazumi</a>. The repository brings together the method, the reference code, the installation guide, the variables template, the connectors and reproducible examples. The code is MIT licensed. The Yamazumi mark and artwork are reserved (see NOTICE).</p>
+<p>The site and the repository will share the same versioned documentation. Each release will state which sources are available and which permissions they require.</p>
+<a href="#reports" class="btn">Try the report %%ARROW%%</a></section>
 </article></div>

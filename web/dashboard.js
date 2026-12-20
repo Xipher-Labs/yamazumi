@@ -1,23 +1,23 @@
 function activateDashboard(){
- const R=Reportes,embedded=window.yzSource||null
+ const R=Reports,embedded=window.yzSource||null
  const node=id=>document.getElementById(id)
  const data=embedded?R.validate(embedded.rows):R.demo('2026-12-20')
  const home=document.querySelector('main'),panel=node('reports'),topbar=document.querySelector('header'),foot=document.querySelector('footer')
- const dateText=x=>new Date(x).toLocaleDateString('es-AR',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})
- const percent=n=>n==null?'—':(n*100).toLocaleString('es-AR',{maximumFractionDigits:1})+' %'
- const integer=n=>n.toLocaleString('es-AR',{maximumFractionDigits:1}),usd=n=>'USD '+price(n)
+ const dateText=x=>new Date(x).toLocaleDateString('en-US',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})
+ const percent=n=>n==null?'—':(n*100).toLocaleString('en-US',{maximumFractionDigits:1})+'%'
+ const integer=n=>n.toLocaleString('en-US',{maximumFractionDigits:1}),usd=n=>'USD '+price(n)
  const select=node('repo'),picker=node('when'),freq=node('freq'),artwork=node('series')
  let anchor,all,chosen,asOf,demo,current,summary,values=[],cursor=-1,live=false,frame=0
  const text=(id,s)=>node(id).textContent=s
  const add=(parent,tag,value)=>{const child=document.createElement(tag);child.textContent=value;parent.appendChild(child);return child}
  function setSource(rows,date,isDemo){
   all=rows;asOf=date;demo=isDemo
-  select.replaceChildren(new Option('Todos los repositorios',''),...[...new Set(all.map(x=>x.repo))].sort().map(s=>new Option(s,s)))
-  text('sourceText',(demo?'Datos simulados':all===data?'Fuente sincronizada':'Archivo local')+'  /  Corte al '+dateText(asOf))
-  freq.value='mes';picker.max=asOf;picker.min=all[0].fecha
-  let last=R.history(all,'mes',asOf)
-  if(!last.length)throw Error('No hay cambios hasta el día de corte.')
-  current=demo?last.filter(x=>x.estado==='Cerrado').at(-1)||last.at(-1):last.at(-1)
+  select.replaceChildren(new Option('All repositories',''),...[...new Set(all.map(x=>x.repo))].sort().map(s=>new Option(s,s)))
+  text('sourceText',(demo?'Simulated data':all===data?'Synced source':'Local file')+'  /  As of '+dateText(asOf))
+  freq.value='month';picker.max=asOf;picker.min=all[0].date
+  let last=R.history(all,'month',asOf)
+  if(!last.length)throw Error('There are no changes up to the cutoff date.')
+  current=demo?last.filter(x=>x.state==='Closed').at(-1)||last.at(-1):last.at(-1)
   anchor=current.end>asOf?asOf:current.end
   refresh()
  }
@@ -29,7 +29,7 @@ function activateDashboard(){
   if(!values.length)return
   cursor=Math.max(0,Math.min(i,values.length-1))
   const row=values[cursor]
-  text('cursor',row.label+'   ·   '+usd(row.cost)+'   ·   '+row.count+(row.count===1?' cambio':' cambios'))
+  text('cursor',row.label+'   ·   '+usd(row.cost)+'   ·   '+row.count+(row.count===1?' change':' changes'))
   artwork.setAttribute('aria-valuenow',cursor+1);artwork.setAttribute('aria-valuetext',node('cursor').textContent)
   paint(1)
  }
@@ -53,31 +53,31 @@ function activateDashboard(){
  }
  function refresh(){
   chosen=all.filter(r=>!select.value||r.repo===select.value)
-  const lastClosed=R.history(chosen,freq.value,asOf).filter(p=>p.estado==='Cerrado').at(-1)
+  const lastClosed=R.history(chosen,freq.value,asOf).filter(p=>p.state==='Closed').at(-1)
   node('closed').disabled=!lastClosed||lastClosed.start===current.start
   node('closed').onclick=()=>{if(lastClosed){current=lastClosed;anchor=current.end;refresh()}}
   const s=summary=R.report(chosen,current,asOf),prior=R.prev(current),before=R.report(chosen,prior,asOf)
-  const value=s.costoPorCambioUSD
+  const value=s.costPerChangeUSD
   picker.value=anchor
   text('range',dateText(s.start)+' – '+dateText(s.end))
-  node('prior').disabled=prior.end<all[0].fecha
+  node('prior').disabled=prior.end<all[0].date
   node('after').disabled=current.end>=asOf
-  text('unit',value===null?(s.pendientes?'Pendiente':s.producidos?'Sin entregas':'Sin datos'):usd(value))
-  let comparison=s.estado
-  if(value!==null&&before.costoPorCambioUSD>0&&s.estado==='Cerrado'){
-   const delta=value/before.costoPorCambioUSD-1
-   comparison=(delta>0?'+':'')+percent(delta)+' frente al período anterior'
+  text('unit',value===null?(s.pending?'Pending':s.produced?'No deliveries':'No data'):usd(value))
+  let comparison=s.state
+  if(value!==null&&before.costPerChangeUSD>0&&s.state==='Closed'){
+   const delta=value/before.costPerChangeUSD-1
+   comparison=(delta>0?'+':'')+percent(delta)+' vs. the previous period'
   }
   text('compare',comparison)
-  text('basis',s.producidos?integer(s.producidos)+' cambios producidos · '+integer(s.tokens)+' tokens · '+usd(s.costoUSD)+' en total.':'Este período no tiene registros. Probá otra fecha o repositorio.')
+  text('basis',s.produced?integer(s.produced)+' changes produced · '+integer(s.tokens)+' tokens · '+usd(s.costUSD)+' in total.':'This period has no records. Try another date or repository.')
   node('numbers').replaceChildren()
-  for(const [name,v] of [['Yield',percent(s.yield)],['Intensidad',s.intensidadUSD==null?'—':usd(s.intensidadUSD)],['Latencia mediana',s.medianaMin==null?'—':integer(s.medianaMin)+' min'],['Overhead',s.overhead==null?'—':price(s.overhead)+'×'],['Entregas vigentes',s.producidos?integer(s.vigentes):'—']]){
+  for(const [name,v] of [['Yield',percent(s.yield)],['Intensity',s.intensityUSD==null?'—':usd(s.intensityUSD)],['Median latency',s.medianMin==null?'—':integer(s.medianMin)+' min'],['Overhead',s.overhead==null?'—':price(s.overhead)+'×'],['Kept deliveries',s.produced?integer(s.kept):'—']]){
    const d=add(node('numbers'),'div','');add(d,'span',name);add(d,'strong',v)
   }
-  text('complete',s.estado+' · '+s.vigentes+' vigentes, '+s.descartados+' descartados y '+s.pendientes+' pendientes.'+(s.pendientes?' Esperamos los resultados a 30 días antes de publicar el costo unitario.':'')+(s.end>asOf?' Datos hasta el '+dateText(asOf)+'.':''))
+  text('complete',s.state+' · '+s.kept+' kept, '+s.discarded+' discarded and '+s.pending+' pending.'+(s.pending?' The unit cost is published once the 30-day results are in.':'')+(s.end>asOf?' Data through '+dateText(asOf)+'.':''))
   values=buildSeries(chosen,current,asOf,R)
   artwork.setAttribute('aria-valuemax',values.length)
-  text('step',s.kind==='anio'?'Por mes':s.kind==='trimestre'?'Por intervalos de 7 días':'Por día')
+  text('step',s.kind==='year'?'By month':s.kind==='quarter'?'By 7-day interval':'By day')
   node('rows').replaceChildren()
   for(let i=0;i<values.length;i++){
    const v=values[i],tr=add(node('rows'),'tr','')
@@ -105,16 +105,16 @@ function activateDashboard(){
   const box=add(row,'input','');box.type='checkbox';box.checked=checked;box.value=value
   add(row,'span',name);add(row,'small',caption);return box
  }
- const services=[['GitHub','PR y revisiones'],['GitHub Actions','Ejecuciones de CI'],['Codex','Uso y costos'],['Claude Code','Uso y costos'],['OpenTelemetry','Trazas'],['Apache DevLake','Historial'],['Grafana','Visualización']]
+ const services=[['GitHub','PRs and reviews'],['GitHub Actions','CI runs'],['Codex','Usage and costs'],['Claude Code','Usage and costs'],['OpenTelemetry','Traces'],['Apache DevLake','History'],['Grafana','Visualization']]
  const sources=services.map(([a,b])=>line('providers',a,a,b,true))
- const periods=Object.entries(R.ritmos).map(([k,v])=>line('dates',k,v,'',k!=='dos'))
+ const periods=Object.entries(R.frequencies).map(([k,v])=>line('dates',k,v,'',k!=='split-week'))
  const summaryLine=()=>{
   const n=sources.filter(x=>x.checked).length,m=periods.filter(x=>x.checked).length
-  return 'Simulación · '+n+(n===1?' servicio':' servicios')+' · '+m+(m===1?' frecuencia':' frecuencias')
+  return 'Simulation · '+n+(n===1?' service':' services')+' · '+m+(m===1?' frequency':' frequencies')
  }
  const update=()=>{
   for(const box of periods)box.parentElement.lastChild.textContent=dateText(R.next(R.period(asOf,box.value)).start)
-  text('selection',summaryLine()+'. Los cambios duran hasta recargar la página.')
+  text('selection',summaryLine()+'. Selections last until the page reloads.')
  }
  let saved=[...sources,...periods].map(x=>x.checked)
  function openSetup(cal){
@@ -130,37 +130,37 @@ function activateDashboard(){
  setup.onchange=update
  node('applyPlan').onclick=()=>{
   saved=[...sources,...periods].map(x=>x.checked)
-  text('scheduleNote',summaryLine()+' · Editar');node('scheduleNote').hidden=false;setup.close()
+  text('scheduleNote',summaryLine()+' · Edit');node('scheduleNote').hidden=false;setup.close()
  }
 
  node('choose').onclick=()=>{setup.close();node('file').click()}
  node('file').onchange=async e=>{
   const f=e.target.files[0];if(!f)return
   try{
-   if(f.size>24000000)throw Error('El archivo supera 24 MB.')
+   if(f.size>24000000)throw Error('The file is larger than 24 MB.')
    const rows=R.parse(await f.text())
-   if(rows.at(-1).fecha>R.today())throw Error('La fuente contiene fechas futuras.')
+   if(rows.at(-1).date>R.today())throw Error('The source contains future dates.')
    setSource(rows,R.today(),false);text('errors','')
-  }catch(err){text('errors','No se importó el archivo. '+err.message)}
+  }catch(err){text('errors','The file was not imported. '+err.message)}
   e.target.value=''
  }
- node('template').onclick=()=>download('Yamazumi-muestra.csv',R.csv(R.demo('2026-12-20').slice(-500)))
+ node('template').onclick=()=>download('Yamazumi-sample.csv',R.csv(R.demo('2026-12-20').slice(-500)))
  function reset(){setSource(data,embedded?embedded.asOf:'2026-12-20',!embedded||embedded.demo===true);text('errors','')}
  node('demo').onclick=reset
  node('print').onclick=()=>{cancelAnimationFrame(frame);paint(1);window.print()}
  node('download').onclick=()=>{
   const r=summary
-  const totals=[...Object.keys(r),'repo','simulado'].join(',')+'\n'+[...Object.values(r),select.value||'todos',demo].join(',')
+  const totals=[...Object.keys(r),'repo','simulated'].join(',')+'\n'+[...Object.values(r),select.value||'all',demo].join(',')
   download('Yamazumi-'+r.kind+'-'+r.start+'.csv',totals+'\n')
  }
  node('docpeak').style.backgroundImage='url("'+img.src+'")'
- node('exampleFile').onclick=()=>download('Yamazumi-muestra.csv',node('exampleText').textContent+'\n')
+ node('exampleFile').onclick=()=>download('Yamazumi-sample.csv',node('exampleText').textContent+'\n')
  for(const btn of elements('.snippet button')){
   btn.onclick=async()=>{
    const pre=btn.previousElementSibling
-   try{await navigator.clipboard.writeText(pre.textContent);btn.textContent='Copiado'}
-   catch{const area=document.createRange();area.selectNodeContents(pre);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(area);btn.textContent='Texto seleccionado'}
-   setTimeout(()=>btn.textContent='Copiar',2100)
+   try{await navigator.clipboard.writeText(pre.textContent);btn.textContent='Copied'}
+   catch{const area=document.createRange();area.selectNodeContents(pre);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(area);btn.textContent='Text selected'}
+   setTimeout(()=>btn.textContent='Copy',2100)
   }
  }
 
@@ -169,17 +169,17 @@ function activateDashboard(){
   if(setup.open)setup.close()
   node('docs').hidden=!docs
   elements('#docs aside a').forEach(a=>a.hash===path?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'))
-  document.title=docs?'Documentación · Yamazumi':path==='#reportes'?'Reporte de entrega · Yamazumi':'Yamazumi — El costo de un cambio con IA'
+  document.title=docs?'Documentation · Yamazumi':path==='#reports'?'Delivery report · Yamazumi':'Yamazumi · The cost of an AI-assisted change'
 
-  live=location.hash==='#reportes';home.hidden=live||docs;panel.hidden=!live
+  live=location.hash==='#reports';home.hidden=live||docs;panel.hidden=!live
   document.body.classList.toggle('reporting',live)
   topbar.querySelector('nav').hidden=live||docs;topbar.querySelector('.menu').hidden=live||docs;node('homeBack').hidden=!live&&!docs
   foot.hidden=live||docs
   if(live){window.scrollTo({top:0,behavior:'instant'});refresh()}
   else if(docs&&path!=='#docs')node(path.slice(1)).scrollIntoView({block:'start'})
-  else if(docs||location.hash==='#arriba')window.scrollTo({top:0,behavior:'instant'})
+  else if(docs||location.hash==='#top')window.scrollTo({top:0,behavior:'instant'})
  }
  window.addEventListener('hashchange',route);window.addEventListener('resize',()=>paint(1))
- reset();route();document.fonts.ready.then(()=>paint(1)).catch(()=>text('cursor','Consultá el detalle de la tabla.'))
+ reset();route();document.fonts.ready.then(()=>paint(1)).catch(()=>text('cursor','See the table for details.'))
 }
 activateDashboard()

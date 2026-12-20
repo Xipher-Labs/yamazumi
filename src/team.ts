@@ -10,6 +10,8 @@
 // machine to each call, and runs attribution/reporting over the whole team.
 import type { DatabaseSync } from "node:sqlite";
 import { createServer, type IncomingMessage } from "node:http";
+import { uiHtml, withSource } from "./ui.ts";
+import type { ChangeRow } from "./export-changes.ts";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { hostname } from "node:os";
@@ -90,8 +92,14 @@ export function addMember(membersPath: string, name: string): string {
   return token;
 }
 
+// Bearer for the push agent; Basic (any user name, the token as password) so a browser can
+// open the team reports.
 function memberFor(members: Members, header: string | undefined): string | null {
-  const token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  let token = header?.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  if (header?.startsWith("Basic ")) {
+    const decoded = Buffer.from(header.slice(6).trim(), "base64").toString("utf8");
+    token = decoded.slice(decoded.indexOf(":") + 1);
+  }
   if (!token) return null;
   const digest = Buffer.from(sha256(token), "hex");
   for (const [hash, name] of Object.entries(members)) {
@@ -142,7 +150,9 @@ export function ingest(db: DatabaseSync, member: string, p: Payload): { calls: n
   return { calls: p.calls.length };
 }
 
-export function serveHub(db: DatabaseSync, membersPath: string, host: string, port: number, onIngest?: () => void) {
+export function serveHub(db: DatabaseSync, membersPath: string, host: string, port: number, onIngest?: () => void,
+  changes?: () => ChangeRow[]) {
+  const page = uiHtml();
   const server = createServer(async (req, res) => {
     const send = (status: number, obj: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -150,6 +160,21 @@ export function serveHub(db: DatabaseSync, membersPath: string, host: string, po
     };
     try {
       if (req.method === "GET" && req.url === "/v1/health") return send(200, { ok: true });
+      if (req.method === "GET" && (req.url === "/" || req.url === "/demo")) {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+        return res.end(page); // synthetic demo, no team data
+      }
+      if (req.method === "GET" && (req.url === "/app" || req.url === "/v1/changes")) {
+        const members: Members = existsSync(membersPath) ? JSON.parse(readFileSync(membersPath, "utf8")) : {};
+        if (!memberFor(members, req.headers.authorization)) {
+          res.writeHead(401, { "www-authenticate": 'Basic realm="yamazumi", charset="UTF-8"', "content-type": "text/plain" });
+          return res.end("Sign in with any user name and your member token as the password.\n");
+        }
+        const rows = changes?.() ?? [];
+        if (req.url === "/v1/changes") return send(200, { rows });
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        return res.end(rows.length ? withSource(page, rows, new Date().toISOString().slice(0, 10)) : page);
+      }
       if (req.method === "POST" && req.url === "/v1/push") {
         const members: Members = existsSync(membersPath) ? JSON.parse(readFileSync(membersPath, "utf8")) : {};
         const member = memberFor(members, req.headers.authorization);

@@ -7,7 +7,7 @@ function profile(ctx,series,u=1,active=-1,compact=false){
  const max=series.findIndex(a=>a.cost===top)
  const line=(x,y,a,b,color,l=1)=>{c.strokeStyle=color;c.lineWidth=l;c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.stroke()}
  function txt(t,x,y,align='center',color='#535974'){c.fillStyle=color;c.textAlign=align;c.font=(compact?17:14)+'px Plus';c.fillText(t,x,y)}
- const number=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':n>=1000?+(n/1e3).toFixed(1)+'k':n===0?'0':(+n.toFixed(n<10?2:1)).toLocaleString('es-AR')
+ const number=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':n>=1000?+(n/1e3).toFixed(1)+'k':n===0?'0':(+n.toFixed(n<10?2:1)).toLocaleString('en-US')
  c.save();c.fillStyle='#FAF9F4';c.fillRect(0,0,w,h)
  for(let i=0;i<=2;i++){
   const y=y0-i*112.5;line(48,y,w-32,y,'#d6d6d7');txt(number(axis*i/2),37,y+5,'right')
@@ -25,7 +25,7 @@ function profile(ctx,series,u=1,active=-1,compact=false){
  if(top>0){
   const x=X(max),y=y0-(y0-Y(max))*progress
   c.globalAlpha=progress
-  txt('USD '+(top<10000?top.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2}):number(top)),Math.max(84,Math.min(x,w-72)),y-19,'center','#AB321A')
+  txt('USD '+(top<10000?top.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}):number(top)),Math.max(84,Math.min(x,w-72)),y-19,'center','#AB321A')
  }
  if(active>=0&&active<series.length&&max!==active){
   const x=X(active),y=Y(active)

@@ -1,39 +1,39 @@
 <section id="reports" class="wrap" aria-labelledby="report-title" hidden>
-<div class="dbhead"><div><p id="sourceText">Ejemplo simulado</p><h1 id="report-title">Reporte de entrega</h1></div>
-<div class="dbactions"><button class="btn light" id="settings">Fuentes y calendario</button><input hidden type="file" id="file" accept=".csv,.json"><button class="btn" id="print">Imprimir o guardar PDF</button></div></div>
+<div class="dbhead"><div><p id="sourceText">Simulated example</p><h1 id="report-title">Delivery report</h1></div>
+<div class="dbactions"><button class="btn light" id="settings">Sources and schedule</button><input hidden type="file" id="file" accept=".csv,.json"><button class="btn" id="print">Print or save as PDF</button></div></div>
 <button hidden id="scheduleNote"></button><p id="errors" role="alert"></p>
 <div class="filters">
-<select id="freq" aria-label="Frecuencia"><option value="semana">Semanal</option><option value="catorce">Cada 14 días</option><option value="dos">Dos veces por semana</option><option selected value="mes">Mensual</option><option value="trimestre">Trimestral</option><option value="anio">Anual</option></select>
-<select id="repo" aria-label="Repositorio"></select>
-<button id="closed">Último cierre</button><div class="dbdate"><button id="prior" aria-label="Período anterior">‹</button><label id="pick"><span id="range"></span><input type="date" id="when" aria-label="Elegir una fecha del período"></label><button id="after" aria-label="Período siguiente">›</button></div>
+<select id="freq" aria-label="Frequency"><option value="week">Weekly</option><option value="fortnight">Every 14 days</option><option value="split-week">Twice a week</option><option selected value="month">Monthly</option><option value="quarter">Quarterly</option><option value="year">Yearly</option></select>
+<select id="repo" aria-label="Repository"></select>
+<button id="closed">Last closed period</button><div class="dbdate"><button id="prior" aria-label="Previous period">‹</button><label id="pick"><span id="range"></span><input type="date" id="when" aria-label="Pick a date in the period"></label><button id="after" aria-label="Next period">›</button></div>
 </div>
 <div class="landscape">
-<div class="leading"><p>Costo por cambio entregado</p><output id="unit" aria-live="polite"></output><p id="compare"></p><p id="basis"></p></div>
-<figure class="ridge"><figcaption>Gasto en USD <span id="step"></span></figcaption><canvas tabindex="0" id="series" role="slider" aria-label="Gasto en el período. Usá las flechas para recorrerlo." aria-valuemin="1"></canvas><output id="cursor"></output></figure>
+<div class="leading"><p>Cost per delivered change</p><output id="unit" aria-live="polite"></output><p id="compare"></p><p id="basis"></p></div>
+<figure class="ridge"><figcaption>Spend in USD <span id="step"></span></figcaption><canvas tabindex="0" id="series" role="slider" aria-label="Spend in the period. Use the arrow keys to move through it." aria-valuemin="1"></canvas><output id="cursor"></output></figure>
 </div>
 <div id="numbers"></div>
 <p id="complete"></p>
-<div id="tablebar"><h2>Detalle del período</h2><button id="download">Exportar CSV ↓</button></div>
-<div class="scroller"><table><thead><tr><th>Fecha</th><th>Cambios</th><th>Tokens</th><th>Gasto en USD</th></tr></thead><tbody id="rows"></tbody></table></div>
-<details class="help"><summary>Fuentes y cálculo</summary>
-<p><a href="#docs-data" style="text-decoration:underline">Ver documentación y formato de datos →</a></p><p>Los datos de demostración son ficticios. Podés reemplazarlos con un CSV o JSON local. El reporte se calcula en el navegador. Al recargar vuelve la fuente inicial.</p>
-<p>Cada fila representa un cambio producido. El gasto suma el costo directo y la coordinación. El costo unitario divide este total por los cambios vigentes a los 30 días. Si quedan casos abiertos, la cifra y el yield quedan pendientes. Los períodos anuales y trimestrales se calculan con los cambios individuales.</p>
-<p>La fecha corresponde al día de producción en Buenos Aires. Las semanas empiezan el lunes. Cada 14 días se cuenta desde el lunes 5 de enero de 2026. Los dos cortes semanales se hacen al terminar miércoles y domingo.</p>
-<div class="dbactions"><button class="btn light" id="template">Descargar CSV de muestra</button><button class="btn light" id="demo">Restaurar fuente inicial</button></div></details>
+<div id="tablebar"><h2>Period detail</h2><button id="download">Export CSV ↓</button></div>
+<div class="scroller"><table><thead><tr><th>Date</th><th>Changes</th><th>Tokens</th><th>Spend in USD</th></tr></thead><tbody id="rows"></tbody></table></div>
+<details class="help"><summary>Sources and calculation</summary>
+<p><a href="#docs-data" style="text-decoration:underline">See the documentation and data format →</a></p><p>The demo data is fictional. You can replace it with a local CSV or JSON file. The report is calculated in the browser. Reloading restores the initial source.</p>
+<p>Each row is one change produced. Spend adds direct cost and coordination. Unit cost divides that total by the changes still kept after 30 days. While cases remain open, the figure and the yield stay pending. Yearly and quarterly periods are calculated from the individual changes.</p>
+<p>The date is the production day in the team's time zone (your browser's zone in this demo). Weeks start on Monday. Every-14-days periods count from Monday, January 5, 2026. The twice-a-week cutoffs fall at the end of Wednesday and Sunday.</p>
+<div class="dbactions"><button class="btn light" id="template">Download sample CSV</button><button class="btn light" id="demo">Restore initial source</button></div></details>
 </section>
 <dialog id="setup" aria-labelledby="setupTitle">
-<div class="sideTop"><span>Yamazumi / Demostración</span><button id="leave" aria-label="Cerrar configuración">×</button></div>
-<h2 id="setupTitle">Fuentes y calendario</h2>
-<div class="modes"><button id="sourcesTab" aria-pressed="true" aria-controls="sourceList">Fuentes</button><button id="timesTab" aria-pressed="false" aria-controls="timetable">Calendario</button></div>
+<div class="sideTop"><span>Yamazumi / Demo</span><button id="leave" aria-label="Close settings">×</button></div>
+<h2 id="setupTitle">Sources and schedule</h2>
+<div class="modes"><button id="sourcesTab" aria-pressed="true" aria-controls="sourceList">Sources</button><button id="timesTab" aria-pressed="false" aria-controls="timetable">Schedule</button></div>
 <section id="sourceList">
-<p>Elegí qué servicios usaría tu equipo. Esta vista simula la conexión y conserva los datos del reporte.</p>
+<p>Choose the services your team would use. This view simulates the connection and keeps the report data as is.</p>
 <div id="providers"></div>
-<div class="sideBottom"><button class="btn" id="nextStep">Ver calendario %%ARROW%%</button><button id="choose">Importar CSV o JSON</button></div>
+<div class="sideBottom"><button class="btn" id="nextStep">See schedule %%ARROW%%</button><button id="choose">Import CSV or JSON</button></div>
 </section>
 <section id="timetable" hidden>
-<p>Elegí los informes que se prepararían al terminar cada período. La fecha indica la próxima generación, a las 09:00 de Buenos Aires.</p>
+<p>Choose the reports that would be prepared when each period ends. The date shows the next run, at 09:00 in the team's time zone.</p>
 <div id="dates"></div>
 <p id="selection" aria-live="polite"></p>
-<button class="btn" id="applyPlan">Aplicar a la maqueta %%ARROW%%</button>
+<button class="btn" id="applyPlan">Apply to the prototype %%ARROW%%</button>
 </section>
 </dialog>

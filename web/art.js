@@ -6,7 +6,7 @@ function terrain(create,peak){
  const pixels=sc.getImageData(0,0,W,H).data
  let seed=2578
  const r=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
- const names=['Código','Verificación','Revisión','Entrega'],heights=[2,4,3,1],blocks=[]
+ const names=['Code','Verification','Review','Delivery'],heights=[2,4,3,1],blocks=[]
  for(let col=0;col<4;col++)for(let j=0;j<heights[col];j++)blocks.push([col,j,114+col*133,340-j*80])
  const motes=[]
  for(let y=1;y<H;y+=3)for(let x=1;x<W;x+=3){
@@ -66,7 +66,7 @@ function terrain(create,peak){
     print(c,heights[i]*2+' min',x,y-21+(1-build)*8,mobile?26:21,active?'#AB321A':ink,build,'Mid')
     print(c,names[i],x,444,mobile?21:16,active?'#AB321A':muted,build,active?'Mid':'Plus')
    }
-   print(c,'Ejemplo de un PR  ·  20 minutos',372,490,mobile?22:15,muted,build)
+   print(c,'Example PR  ·  20 minutes',372,490,mobile?22:15,muted,build)
   }
   const k=sm((u-.12)/.79),sq=sm((entrance-.43)/.54)
   const cx=mix(404,305.5,k)+Math.sin(k*Math.PI)*24,cy=mix(31-6*hover,132,k)-Math.sin(k*Math.PI)*21-14*(1-sq)

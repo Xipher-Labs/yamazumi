@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="es-AR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Yamazumi — El costo de un cambio con IA</title>
-<meta name="description" content="Un método abierto para medir costo, espera y permanencia del trabajo en el desarrollo de software con agentes de IA.">
+<title>Yamazumi · The cost of an AI-assisted change</title>
+<meta name="description" content="An open method to measure cost, waiting time and durability of work in software development with AI agents.">
 <link rel="icon" href="%%ICON%%">
 <style>
 %%FONTS%%
@@ -60,7 +60,7 @@ h2{font-size:clamp(34px,3vw,52px);letter-spacing:-.025em}
 .columns{display:grid;grid-template-columns:.92fr 1.08fr;gap:10%;align-items:start}
 .explain h3{font-size:clamp(29px,2.4vw,39px);margin-bottom:25px;line-height:1.35}
 .explain p{color:var(--soft);max-width:42ch}
-#metodo .explain p+p{margin-top:20px}
+#method .explain p+p{margin-top:20px}
 details{border-bottom:1px solid var(--line)}
 summary{list-style:none;cursor:pointer;padding:21px 0;display:flex;justify-content:space-between;align-items:center;font:400 18px/1.45 Mid}
 summary::-webkit-details-marker{display:none}
@@ -87,8 +87,8 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.28)}
 .result output{font:400 clamp(44px,5.2vw,86px)/1.15 Ship;display:block;margin:12px 0 28px;letter-spacing:-.025em;overflow-wrap:anywhere}
 .result p{font-size:16px;max-width:42ch}.result p+p{margin-top:14px}
 #equation{font:400 19px/1.5 Plus;color:var(--paper)}
-#preguntas{border:none;padding-top:clamp(64px,7vw,114px)}
-#preguntas .faq{max-width:850px;margin-left:auto}
+#faq{border:none;padding-top:clamp(64px,7vw,114px)}
+#faq .faq{max-width:850px;margin-left:auto}
 footer{border-top:1px solid var(--line);padding:38px 0 60px;justify-content:space-between;gap:20px}
 footer .brand svg{width:150px}footer a:last-child{font-size:15px}
 .ready .reveal{opacity:0;transform:translateY(18px);transition:opacity .65s,transform .7s var(--ease)}
@@ -122,41 +122,41 @@ footer .brand svg{width:150px}footer a:last-child{font-size:15px}
 @media(max-width:369px){.actions{gap:13px}.actions .btn{padding-inline:9px;gap:9px}.go{gap:6px}.inputrow{gap:8px}.inputrow label{font-size:14px}.number input{width:5ch}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}.ready .reveal{opacity:1;transform:none}}
 </style></head>
-<body id="arriba">
-<header class="wrap"><a href="#arriba" class="brand" aria-label="Yamazumi, inicio">%%LOGO%%</a><button class="menu" aria-label="Menú" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
-<nav id="nav" aria-label="Principal"><a href="#metodo">El método</a><a href="#calcular">Calculadora</a><a href="#preguntas">Preguntas</a><a class="btn light down" href="%%PDF%%" download="Yamazumi-Ejemplo.pdf">Ejemplo PDF %%ARROW%%</a></nav></header>
+<body id="top">
+<header class="wrap"><a href="#top" class="brand" aria-label="Yamazumi, home">%%LOGO%%</a><button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="nav"><i></i><i></i></button>
+<nav id="nav" aria-label="Main"><a href="#method">The method</a><a href="#calculator">Calculator</a><a href="#faq">FAQ</a></nav></header>
 <main>
 <section class="wrap hero" aria-labelledby="tit">
-<div class="words"><h1 id="tit">¿Cuánto cuesta<br>un cambio con IA?</h1>
-<p class="lede">Yamazumi mide el costo de cada entrega, dónde se acumula la espera y cuánto del trabajo de tus agentes perdura.</p>
-<div class="actions"><a class="btn" href="#calcular">Calcular el costo %%ARROW%%</a><a class="go down" href="#metodo">Ver el método %%ARROW%%</a></div></div>
+<div class="words"><h1 id="tit">What does an AI<br>change cost?</h1>
+<p class="lede">Yamazumi measures the cost of each delivery, where waiting time builds up, and how much of your agents' work lasts.</p>
+<div class="actions"><a class="btn" href="#calculator">Calculate the cost %%ARROW%%</a><a class="go down" href="#method">See the method %%ARROW%%</a></div></div>
 <figure class="visual">
-<button type="button" class="plot" aria-label="Alternar entre el paisaje y el gráfico por etapa" aria-pressed="false" aria-describedby="chartdesc"><img id="mountain" alt="" class="still" src="%%IMAGE%%"><canvas width="1488" height="992" aria-hidden="true"></canvas></button>
-<button class="switch" type="button" aria-pressed="false"><svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M1 8h3v8H1zM7 1h3v15H7zM13 5h3v11h-3z"/></svg><span>Ver datos</span></button>
-<figcaption id="chartdesc" class="blind">Ejemplo de 20 minutos. Código, 4 minutos. Verificación, 8 minutos. Revisión, 6 minutos. Entrega, 2 minutos.</figcaption></figure>
+<button type="button" class="plot" aria-label="Switch between the landscape and the chart by stage" aria-pressed="false" aria-describedby="chartdesc"><img id="mountain" alt="" class="still" src="%%IMAGE%%"><canvas width="1488" height="992" aria-hidden="true"></canvas></button>
+<button class="switch" type="button" aria-pressed="false"><svg viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M1 8h3v8H1zM7 1h3v15H7zM13 5h3v11h-3z"/></svg><span>View data</span></button>
+<figcaption id="chartdesc" class="blind">Example of 20 minutes. Code, 4 minutes. Verification, 8 minutes. Review, 6 minutes. Delivery, 2 minutes.</figcaption></figure>
 </section>
-<section class="wrap section" id="metodo"><div class="title"><h2>El método</h2><span>01</span></div>
-<div class="columns reveal"><div class="explain"><h3>¿Dónde se acumula<br>el trabajo?</h3><p>Yamazumi es un marco abierto para medir cómo se entrega software con agentes de IA. Su nombre viene de un gráfico japonés que apila el trabajo de cada etapa.</p><p>Aplicado a un cambio de código, permite ver si el tiempo se fue en producirlo, verificarlo o rehacerlo.</p></div>
+<section class="wrap section" id="method"><div class="title"><h2>The method</h2><span>01</span></div>
+<div class="columns reveal"><div class="explain"><h3>Where does<br>the work pile up?</h3><p>Yamazumi is an open framework for measuring how software is delivered with AI agents. The name comes from a Japanese chart that stacks the work of each stage.</p><p>Applied to a code change, it shows whether the time went into producing it, verifying it or redoing it.</p></div>
 <div class="questions">
-<details open name="metrics"><summary>Yield</summary><p>¿Cuánto trabajo perdura? Si de 50 cambios producidos hay 40 integrados y vigentes a los 30 días, el yield de ese grupo es del 80 %.</p></details>
-<details name="metrics"><summary>Intensidad</summary><p>¿Cuánto cuesta producir un cambio? Dividí el gasto directo entre todos los cambios producidos, incluidos los que después se descartan.</p></details>
-<details name="metrics"><summary>Latencia</summary><p>¿Cuánto tiempo pasa hasta la entrega? En el ejemplo, la verificación consume 8 de 20 minutos. Separar la cola del tiempo de ejecución ayuda a entender por qué.</p></details>
-<details name="metrics"><summary>Overhead</summary><p>¿Cuánto agrega la coordinación? Un factor de 1,20 indica que por cada USD 5 de trabajo directo se suma USD 1 de orquestación.</p></details>
-<details name="metrics"><summary>Throughput</summary><p>¿Cuántos cambios se entregan por período? Si se entregaron 40 en cuatro semanas, el promedio semanal es de 10 cambios.</p></details>
+<details open name="metrics"><summary>Yield</summary><p>How much work lasts? If 40 of 50 changes produced are merged and still kept after 30 days, that group's yield is 80%.</p></details>
+<details name="metrics"><summary>Intensity</summary><p>What does it cost to produce a change? Divide direct spend by all changes produced, including those discarded later.</p></details>
+<details name="metrics"><summary>Latency</summary><p>How long until delivery? In the example, verification takes 8 of 20 minutes. Separating queue time from run time helps explain why.</p></details>
+<details name="metrics"><summary>Overhead</summary><p>How much does coordination add? A factor of 1.20 means that every USD 5 of direct work adds USD 1 of orchestration.</p></details>
+<details name="metrics"><summary>Throughput</summary><p>How many changes are delivered per period? If 40 were delivered in four weeks, the weekly average is 10 changes.</p></details>
 </div></div></section>
-<div class="dark"><section class="wrap section" id="calcular"><div class="title"><h2>Calculadora</h2><span>02</span></div>
-<div class="columns reveal"><div id="inputs">%%INPUTS%%<div class="end"><p>Ejemplo editable</p><button id="restore">Restablecer</button></div></div>
-<div class="result"><p>Costo por cambio entregado</p><output id="result" aria-live="polite" for="cost extra yield">USD 7,50</output><p id="equation">1,20 × USD 5 ÷ 0,80</p><p id="context">De 50 cambios producidos, 40 siguen vigentes a 30 días. El costo total fue de USD 300.</p></div></div></section></div>
-<section class="section wrap" id="preguntas">
-<div class="title"><h2>Preguntas frecuentes</h2><span>03</span></div>
+<div class="dark"><section class="wrap section" id="calculator"><div class="title"><h2>Calculator</h2><span>02</span></div>
+<div class="columns reveal"><div id="inputs">%%INPUTS%%<div class="end"><p>Editable example</p><button id="restore">Reset</button></div></div>
+<div class="result"><p>Cost per delivered change</p><output id="result" aria-live="polite" for="cost extra yield">USD 7.50</output><p id="equation">1.20 × USD 5.00 ÷ 0.80</p><p id="context">Of 50 changes produced, 40 are still kept after 30 days. Total cost was USD 300.</p></div></div></section></div>
+<section class="section wrap" id="faq">
+<div class="title"><h2>Frequently asked questions</h2><span>03</span></div>
 <div class="faq reveal">
-<details><summary>¿Qué cuenta como un cambio entregado?</summary><p>En este ejemplo, un cambio integrado que se conserva durante 30 días. Podés definir otra ventana si la documentás y la mantenés al comparar períodos. Un cambio que sigue en observación queda pendiente.</p></details>
-<details><summary>¿En qué se diferencia de DORA?</summary><p>DORA ayuda a entender la velocidad y la estabilidad de las entregas. Yamazumi suma el costo por cambio, la coordinación de los agentes y la proporción de trabajo que perdura.</p></details>
-<details><summary>¿Cómo empiezo a medir?</summary><p>Tomá un grupo de cambios del mismo período. Registrá el costo directo y la coordinación. Una vez cerrada la ventana de observación, contá los cambios que siguen vigentes. La calculadora permite probar cómo varía el resultado.</p></details>
-<details><summary>¿Qué pasa con los valores que ingreso?</summary><p>El cálculo se hace en tu navegador. Los valores no se envían a ningún servidor y se restablecen al recargar la página.</p></details>
+<details><summary>What counts as a delivered change?</summary><p>In this example, a merged change that is kept for 30 days. You can define another window if you document it and keep it fixed when comparing periods. A change still under observation stays pending.</p></details>
+<details><summary>How is this different from DORA?</summary><p>DORA helps you understand delivery speed and stability. Yamazumi adds cost per change, agent coordination and the share of work that lasts.</p></details>
+<details><summary>How do I start measuring?</summary><p>Take a group of changes from the same period. Record direct cost and coordination. Once the observation window closes, count the changes that are still kept. The calculator lets you test how the result varies.</p></details>
+<details><summary>What happens to the values I enter?</summary><p>The calculation runs in your browser. Values are not sent to any server and reset when the page reloads.</p></details>
 </div></section>
 </main>
-<footer class="wrap"><a class="brand" href="#arriba" aria-label="Yamazumi, volver arriba">%%LOGO%%</a><a href="#arriba">Volver arriba ↑</a></footer>
+<footer class="wrap"><a class="brand" href="#top" aria-label="Yamazumi, back to top">%%LOGO%%</a><a href="#top">Back to top ↑</a></footer>
 <script>
 %%ART%%
 %%JS%%

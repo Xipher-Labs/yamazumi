@@ -1,33 +1,119 @@
-# Yamazumi
+<p align="center">
+  <img src="docs/brand/logo.svg" alt="yamazumi" width="320">
+</p>
 
-A measurement framework and a small local CLI for agentic software delivery.
+<p align="center">
+  <strong>Measure what agentic software delivery costs, per change that ships and stays.</strong><br>
+  Open-source, self-hosted, no runtime dependencies.
+</p>
 
-- **Framework**: [docs/FRAMEWORK.md](docs/FRAMEWORK.md) — five dimensions, base metrics, and
-  composite metrics that decompose (cost per outcome = Overhead × Intensity ÷ Yield).
-- **Stack**: [docs/STACK.md](docs/STACK.md) — reuses agent OpenTelemetry, an OTel
-  Collector and Apache DevLake; Yamazumi adds attribution and composite metrics.
-- **Teams**: [docs/TEAMS.md](docs/TEAMS.md) — agentsview on each machine, a metadata-only
-  push agent, and a self-hosted hub.
-- **CI**: [docs/CI.md](docs/CI.md) — GitHub Actions runs, sampled jobs and billed usage:
-  runner hours, queue wait, failed and re-run share, and cost per merged PR.
-- **Release plan**: [docs/RELEASE.md](docs/RELEASE.md) — from private repo to a public v0:
-  frontend, change contract, packaging and the owner's decisions.
-- **Brand and frontend**: [docs/brand/](docs/brand/) (manual v3.1, logo) and [web/](web/)
-  (landing, reports and docs prototype; `node web/build.cjs && node web/test-ui.cjs`).
-- **Attribution method**: [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) — how agent tokens are
-  counted once and charged to pull requests.
+<p align="center">
+  <img src="docs/assets/reports.png" alt="Delivery report: cost per delivered change, spend by day, yield, intensity, latency and overhead (synthetic demo data)" width="820">
+</p>
 
-Everything runs locally. Agent logs and the SQLite database never leave the machine; the
-repository holds code and method only.
+---
+
+Coding agents make changes cheap to start. Many of those changes are verified, reworked,
+queued, discarded and run through CI again before one reaches production. Yamazumi follows
+that trail. It charges every agent call to the pull request it served, adds the coordination
+around it, and reports what each delivered change cost and where the time and money piled up.
+
+A *yamazumi* (山積み) chart stacks the work of each stage so you can see where it accumulates.
+That is what Yamazumi does for an agentic delivery system. The unit of analysis is the
+delivery system, never a person: there are no individual rankings.
+
+## What you get
+
+- **Cost per delivered change.** API-equivalent dollars and tokens per merged PR, direct and
+  fully loaded with coordination, from Claude Code, Codex and 50+ agents (via
+  [agentsview](https://github.com/kenn-io/agentsview)).
+- **A decomposition you can act on.** `cost per delivered change = overhead × intensity ÷ yield`.
+  Each factor points to a different fix: coordination, change size, or discarded work.
+- **Where changes stop.** Merge-queue entries, removals and wait. CI runner hours, wait for a
+  runner, failed and cancelled share, and billed usage. Lead time from staging to production,
+  even without deployment records.
+- **Before and after.** `yamazumi compare --cut <time>` measures a policy or CI change against
+  the same-length window before it.
+- **Reports for people.** A self-contained web report (`yamazumi ui`), Markdown reports, and
+  optional Grafana dashboards over Apache DevLake.
+
+## Quick start (one machine)
+
+Requirements: Node.js ≥ 22.18, the GitHub CLI (`gh`) signed in, and agent logs on this
+machine. [agentsview](https://github.com/kenn-io/agentsview) is optional and recommended;
+it adds 50+ agents.
 
 ```bash
-# Node >= 22.18 (native TypeScript + node:sqlite), no dependencies. Needs `gh` for GitHub.
-node src/cli.ts collect:local  --repo owner/name
-node src/cli.ts collect:github --repo owner/name --since 2026-08-13
-node src/cli.ts attribute      --repo owner/name
-node src/cli.ts report         --repo owner/name --from 2026-11-20 --to 2026-12-20 --out out/report.md
+git clone https://github.com/Xipher-Labs/yamazumi && cd yamazumi
+
+node src/cli.ts collect   --repo owner/name   # agent usage, OTel, GitHub PRs, CI runs, billing
+node src/cli.ts attribute --repo owner/name   # charge calls to pull requests
+node src/cli.ts report    --repo owner/name --out report.md
+node src/cli.ts ui        --repo owner/name   # web report on http://127.0.0.1:8788
 ```
 
-Supported today: Claude Code and Codex (OpenTelemetry and transcripts), Orca dispatch records,
-GitHub pull requests, export to Apache DevLake.
-Status: v0, private.
+No `npm install`: Yamazumi uses Node's built-in TypeScript support and `node:sqlite`.
+Everything stays on your machine. Agent transcripts and the database never leave it.
+
+## Teams
+
+Each machine runs agentsview plus `yamazumi agent`, which pushes **usage metadata only**
+(no prompts, no code) to a self-hosted hub. The hub recomputes attribution and serves the
+team's reports.
+
+```bash
+docker compose -f deploy/docker-compose.yml --profile team up -d yamazumi-hub
+docker exec yamazumi-yamazumi-hub-1 node src/cli.ts hub add-member alice   # prints a token once
+node src/cli.ts agent install --hub https://hub.example.com --token yz_... --repo owner/name   # on each machine
+```
+
+Open `/app` on the hub and sign in with any user name and your member token as the password.
+See [docs/TEAMS.md](docs/TEAMS.md) for the design, security model and options considered.
+
+## How it measures
+
+| Step | Source |
+|---|---|
+| Agent calls and tokens | agentsview's local index, or Yamazumi's Claude Code and Codex parsers; native OpenTelemetry from both agents |
+| Pull requests and queue events | GitHub GraphQL timeline |
+| CI | GitHub Actions runs (all) and jobs (a deterministic sample), GitHub billing API |
+| Attribution | A six-rule ladder: branch, orchestrator dispatch, worktree, session, coordination, unattributed. Nothing is dropped |
+| Cost | Tokens × published list prices (`config/prices.json`). An unknown price is reported as missing, never as zero |
+
+Read more:
+
+- [docs/FRAMEWORK.md](docs/FRAMEWORK.md): dimensions, base and composite metrics.
+- [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md): how a call is counted once and charged to a change.
+- [docs/CI.md](docs/CI.md): CI time and cost, delivery to production, before/after.
+- [docs/STACK.md](docs/STACK.md): what Yamazumi reuses and what it builds.
+- [docs/TEAMS.md](docs/TEAMS.md): team mode.
+
+## Change contract
+
+The web report and `export:changes` share one format, one row per resolved change:
+
+```csv
+id,date,repo,direct_usd,coordination_usd,tokens,minutes,status
+pr-1,2026-01-01,core,5,1,22000,40,kept
+pr-2,2026-01-02,core,3,1,18000,20,discarded
+```
+
+`status` is `kept` (merged and not reverted after the observation window, 30 days by
+default), `discarded` (closed unmerged, or reverted) or `pending` (still inside the window).
+While changes are pending, yield and cost per delivered change are withheld.
+
+## Status
+
+v0, early. The CLI, attribution, CI and team hub are used daily on one production codebase
+of about 2,000 merged agent PRs a month. Expect the data model to change before 1.0. The plan
+is in [docs/RELEASE.md](docs/RELEASE.md).
+
+## Contributing and security
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities
+privately as described in [SECURITY.md](SECURITY.md).
+
+## License and credits
+
+Code: [MIT](LICENSE). The Yamazumi name, logo and mountain artwork are not covered by the code
+license: see [NOTICE](NOTICE), which also lists third-party work Yamazumi builds on.

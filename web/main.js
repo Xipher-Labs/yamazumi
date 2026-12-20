@@ -2,7 +2,7 @@ const $=selector=>document.querySelector(selector)
 const elements=s=>[...document.querySelectorAll(s)]
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const canvas=$('canvas'),img=$('#mountain'),toggle=$('.switch'),plot=$('.plot'),caption=$('.switch span')
-const legend=['Código · 20 %','Verificación · 40 %','Revisión · 30 %','Entrega · 10 %']
+const legend=['Code · 20%','Verification · 40%','Review · 30%','Delivery · 10%']
 const changeMenu=show=>{$('.menu').setAttribute('aria-expanded',show);$('#nav').classList.toggle('open',show)}
 $('.menu').onclick=()=>changeMenu(!$('#nav').classList.contains('open'))
 $('#nav').onclick=()=>changeMenu(false)
@@ -12,15 +12,15 @@ if('IntersectionObserver' in window&&!reduced.matches){
  const obs=new IntersectionObserver(items=>{for(const x of items)if(x.isIntersecting){x.target.classList.add('in');obs.unobserve(x.target)}},{rootMargin:'0px 0px 32px 0px'})
  elements('.reveal').forEach(el=>obs.observe(el));document.body.classList.add('ready')
 }
-const price=n=>n.toLocaleString('es-AR',{minimumFractionDigits:2,maximumFractionDigits:2})
+const price=n=>n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
 const inputs=['cost','extra','yield'].map(id=>$('#'+id))
 function calculation(cost,extra,ratio){
- if(ratio===0)return ['Sin entregas','El yield es cero.','Sin cambios vigentes no se puede calcular un costo por entrega.']
+ if(ratio===0)return ['No deliveries','Yield is zero.','Without kept changes there is no cost per delivery.']
  const f=1+extra/100,unit=f*cost/(ratio/100)
- return ['USD '+price(unit),price(f)+' × USD '+price(cost)+' ÷ '+price(ratio/100),cost===5&&extra===20&&ratio===80?'De 50 cambios producidos, 40 siguen vigentes a 30 días. El costo total fue de USD 300.':'La coordinación suma USD '+price(cost*extra/100)+' por cambio producido. El resultado reparte todo el gasto entre las entregas vigentes.']
+ return ['USD '+price(unit),price(f)+' × USD '+price(cost)+' ÷ '+price(ratio/100),cost===5&&extra===20&&ratio===80?'Of 50 changes produced, 40 are still kept after 30 days. Total cost was USD 300.':'Coordination adds USD '+price(cost*extra/100)+' per change produced. The result spreads all spend across the kept deliveries.']
 }
 function calculate(){
- const values=inputs.every(x=>x.value!==''&&x.validity.valid)?calculation(...inputs.map(x=>x.valueAsNumber)):['Revisá los valores','Completá los tres campos.','El costo admite de USD 0 a 500. La coordinación va de 0 a 300 % y el yield de 0 a 100 %.']
+ const values=inputs.every(x=>x.value!==''&&x.validity.valid)?calculation(...inputs.map(x=>x.valueAsNumber)):['Check the values','Fill in all three fields.','Cost accepts USD 0 to 500. Coordination ranges from 0 to 300% and yield from 0 to 100%.']
  ;['result','equation','context'].forEach((id,i)=>$('#'+id).textContent=values[i])
 }
 for(const n of inputs){
@@ -49,8 +49,8 @@ async function start(){
  const update=()=>{
   const selected=!!target
   plot.setAttribute('aria-pressed',selected);toggle.setAttribute('aria-pressed',selected)
-  caption.textContent=selected?(active<0?'Volver al paisaje':legend[active]):'Ver datos'
-  toggle.setAttribute('aria-label',selected?'Volver al paisaje':'Ver datos')
+  caption.textContent=selected?(active<0?'Back to the landscape':legend[active]):'View data'
+  toggle.setAttribute('aria-label',selected?'Back to the landscape':'View data')
   $('.switch svg').innerHTML=selected&&active<0?'<path d="M1 15L8 4l9 11Z" fill="none" stroke="currentColor" stroke-width="1.5"/>':'<path d="M1 8h3v8H1zM7 1h3v15H7zM13 5h3v11h-3z"/>'
  }
  function step(now){

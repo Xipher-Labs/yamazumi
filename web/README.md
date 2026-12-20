@@ -1,14 +1,25 @@
-# Yamazumi · Frontend de referencia
+# Yamazumi · Reference frontend
 
-Abrí Yamazumi.html en el navegador. Desde la portada elegí **Documentación** o **Ver reportes**. Al abrir la portada, la montaña se transforma sola en un gráfico por etapas. Podés volver al paisaje con el control inferior. El reporte usa barras sin ilustraciones. El reporte incluye **Fuentes y calendario** para simular la selección de servicios y frecuencias.
+Open Yamazumi.html in your browser. From the home page, choose **Docs** or **View reports**. When the home page opens, the mountain turns into a chart by stage on its own. You can go back to the landscape with the control below it. The report uses plain bars without illustrations. It includes **Sources and schedule** to simulate choosing services and frequencies.
 
-La maqueta funciona sin conexión y sin dependencias externas. Usa datos ficticios. Los archivos locales que importes se procesan en la pestaña actual.
+The prototype works offline and has no external dependencies. It uses fictional data. Local files you import are processed in the current tab.
 
-Para editar, modificá las fuentes y ejecutá los siguientes comandos desde esta carpeta con Node.js 22 o posterior.
+To make changes, edit the sources and run the following commands from this folder with Node.js 22 or later.
 
 ```sh
 node build.cjs
 node test-ui.cjs
 ```
 
-La primera orden reconstruye el HTML. La segunda comprueba las reglas de cálculo de la interfaz. El archivo ../docs/FRONTEND-HANDOFF.md detalla la propuesta para el servicio, la documentación y el futuro repositorio público. El directorio assets contiene la versión web del grabado y las licencias tipográficas. El original de alta resolución queda fuera del repositorio hasta confirmar sus derechos.
+The first command rebuilds the HTML. The second checks the calculation rules behind the interface. [../docs/FRONTEND-HANDOFF.md](../docs/FRONTEND-HANDOFF.md) describes the proposal for the service, the documentation and the public repository. The assets folder holds the web version of the engraving and the font licenses. The high-resolution original stays out of the repository until its rights are confirmed.
+
+## Data contract
+
+Imports accept CSV (UTF-8) or a JSON list with one row per change:
+
+```csv
+id,date,repo,direct_usd,coordination_usd,tokens,minutes,status
+pr-1,2025-10-02,core,5,1,22000,40,kept
+```
+
+`status` is `kept`, `discarded` or `pending`. Report frequencies are `week`, `fortnight`, `split-week`, `month`, `quarter` and `year`. A server can inject real data before the dashboard script runs with `window.yzSource = { rows, asOf, demo }`, where `rows` uses the same keys.

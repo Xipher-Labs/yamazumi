@@ -1,0 +1,43 @@
+Yamazumi
+Copyright (c) 2026 Xipher Labs and Yamazumi contributors
+
+The source code in this repository is licensed under the MIT License (see LICENSE).
+
+Trademarks and artwork
+----------------------
+The name "Yamazumi" as applied to this project, the logo (stacked blocks with a vermilion
+top block), the mountain engraving, and the brand manual in docs/brand/ are not licensed
+under the MIT License. You may use them to refer to the project, unmodified, for example
+in articles, talks or "works with Yamazumi" integrations. Do not use them for a fork or a
+derived product in a way that suggests it is the official project. These assets were
+created by Xipher Labs with AI tools.
+
+Fonts bundled in web/assets/
+----------------------------
+- Shippori Mincho, Copyright 2020 The Shippori Mincho Project Authors. SIL Open Font License 1.1
+  (web/assets/Shippori-OFL.txt).
+- M PLUS 1p, Copyright 2016 The M+ Project Authors. SIL Open Font License 1.1
+  (web/assets/MPLUS-OFL.txt).
+
+Data
+----
+- config/prices.json lists published per-token list prices, collected from LiteLLM's
+  model_prices_and_context_window.json (https://github.com/BerriAI/litellm, MIT License).
+
+Software Yamazumi works with (not bundled; installed or pulled separately)
+----------------------------------------------------------------------------
+- agentsview, https://github.com/kenn-io/agentsview (MIT License). Local session index of
+  coding agents; Yamazumi reads its SQLite database read-only.
+- Apache DevLake, https://devlake.apache.org (Apache License 2.0). Optional delivery data
+  and Grafana dashboards; images pulled by deploy/docker-compose.yml.
+- OpenTelemetry Collector Contrib, https://opentelemetry.io (Apache License 2.0). Optional
+  receiver for agent telemetry.
+- Grafana (AGPL-3.0) and MySQL (GPL-2.0), pulled as container images by DevLake's
+  deployment. Not modified or redistributed by this repository.
+- GitHub CLI, https://cli.github.com (MIT License). Used to call the GitHub API.
+
+Ideas
+-----
+- The yamazumi chart is a lean manufacturing tool for showing where work piles up.
+- The delivery metrics build on the DORA research program (https://dora.dev) and adapt
+  its outcome view to agent-driven delivery.

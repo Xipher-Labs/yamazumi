@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: node --test test/*.test.ts
+      - name: Web reports build and calculation tests
+        working-directory: web
+        run: node build.cjs && node test-ui.cjs
+      - name: CLI starts
+        run: node src/cli.ts || test $? -eq 1
+      - name: Hub image builds
+        run: docker build -t yamazumi-hub:ci .

@@ -3,8 +3,32 @@
   "version": "0.0.1",
   "private": true,
   "type": "module",
-  "description": "Measure agentic software delivery: attribute agent tokens to changes and decompose cost per outcome.",
+  "description": "Measure what agentic software delivery costs, per change that ships and stays.",
   "license": "MIT",
-  "engines": { "node": ">=22.18" },
-  "bin": { "yamazumi": "src/cli.ts" }
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "yamazumi": "src/cli.ts"
+  },
+  "homepage": "https://github.com/Xipher-Labs/yamazumi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xipher-Labs/yamazumi.git"
+  },
+  "bugs": "https://github.com/Xipher-Labs/yamazumi/issues",
+  "keywords": [
+    "ai-agents",
+    "coding-agents",
+    "dora",
+    "engineering-metrics",
+    "claude-code",
+    "codex",
+    "finops",
+    "ci"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.ts && cd web && node build.cjs && node test-ui.cjs",
+    "start": "node src/cli.ts"
+  }
 }

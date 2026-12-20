@@ -15,22 +15,26 @@ import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
 import { compare, cutAfterPrs } from "./compare.ts";
+import { changesCsv, exportChanges } from "./export-changes.ts";
+import { serveLocalUi } from "./ui.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { platform } from "node:os";
 import { addMember, loadAgentConfig, pushToHub, saveAgentConfig, serveHub } from "./team.ts";
+
+const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     db: { type: "string", default: join(homedir(), ".local/share/yamazumi/metrics.db") },
     repo: { type: "string" },
-    since: { type: "string", default: "2026-08-13" },
+    since: { type: "string", default: daysAgo(90) },
     "claude-root": { type: "string", multiple: true },
     "codex-root": { type: "string", multiple: true },
     "github-db": { type: "string" },
-    from: { type: "string", default: "2026-11-20" },
-    to: { type: "string", default: "2026-12-20" },
+    from: { type: "string", default: daysAgo(30) },
+    to: { type: "string", default: daysAgo(-1) }, // exclusive-friendly: tomorrow
     prices: { type: "string", default: new URL("../config/prices.json", import.meta.url).pathname },
     out: { type: "string" },
     scope: { type: "string" },
@@ -51,6 +55,8 @@ const { values, positionals } = parseArgs({
     "ci-since": { type: "string" },                  // default: 30 days ago
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
     "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
+    format: { type: "string", default: "csv" },       // export:changes: csv | json
+    "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
     cut: { type: "string" },                            // compare: ISO time of the change
     "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
     "span-hours": { type: "string", default: "24" },    // compare: window length on each side
@@ -64,7 +70,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
@@ -131,7 +137,8 @@ if (cmd === "hub" && sub === "serve") {
       } catch (e) { console.error("[hub] recompute failed", e); }
     }, 60_000);
   };
-  serveHub(db, values.members!, values.host!, Number(values.port), recompute);
+  const changes = values.repo ? () => exportChanges(db, values.repo!, values.prices!, { windowDays: Number(values["window-days"]) }) : undefined;
+  serveHub(db, values.members!, values.host!, Number(values.port), recompute, changes);
 } else {
 const repo = values.repo;
 if (!repo) throw new Error("--repo owner/name is required");
@@ -178,6 +185,14 @@ if (cmd === "attribute" || cmd === "report") {
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }
+}
+if (cmd === "export:changes") {
+  const rows = exportChanges(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]) });
+  const body = values.format === "json" ? JSON.stringify(rows, null, 2) + "\n" : changesCsv(rows);
+  if (values.out) writeFileSync(values.out, body); else process.stdout.write(body);
+}
+if (cmd === "ui") {
+  serveLocalUi(() => exportChanges(db, repo, values.prices!, { windowDays: Number(values["window-days"]) }), values.host!, Number(values.port) === 8787 ? 8788 : Number(values.port));
 }
 if (cmd === "compare") {
   const cut = values.cut ?? (values["cut-after-prs"] ? cutAfterPrs(db, repo, values["cut-after-prs"].split(",").map(Number)) : undefined);

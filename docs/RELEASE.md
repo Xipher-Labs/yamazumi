@@ -1,7 +1,7 @@
-# Release plan: from private repo to a public v0
+# Release plan: toward v0
 
-Status: proposal, 2026-12-20. Nothing here is published until the owner confirms each
-outward step (npm, container registry, public repository).
+Status: 2026-12-20. The repository is public under Xipher-Labs. Publishing to npm and to a
+container registry still waits for the owner's confirmation.
 
 ## What exists and what the frontend handoff adds
 
@@ -74,7 +74,7 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
 
 | Phase | Scope | Exit check |
 |---|---|---|
-| 0.1 | `web/` in the repo, `export:changes`, the hub serves the UI with real data, tests and CI | Licitar's week renders in the UI from the hub; CI green |
+| 0.1 (done 2026-12-20) | `web/` in English, `export:changes`, `yamazumi ui` and the hub serve the reports with real data, unit tests and CI | A real codebase's month renders from the ledger; CI green |
 | 0.2 | JS build, private npm dry run, GHCR image, root `compose.yaml`, `YZ_*` schema, docs from Markdown | Clean clone to first report using only the docs |
 | 0.3 | Observation window and change states, revert rule, scheduler, HTML/CSV/PDF snapshots | Two consecutive weekly closes reproduce by hand |
 | v0 (public) | Legal checks, another person runs the clean-clone test, owner confirms | Owner confirms the organization, repository visibility, npm and GHCR |
@@ -86,4 +86,4 @@ The names `yamazumi` and `@yamazumi/cli` are free on npm as of 2026-12-20.
 | Language | English everywhere: code, docs, UI, site and brand copy. The Spanish UI in `web/` and `docs/FRONTEND-HANDOFF.md` get translated in phase 0.1 |
 | Rights | The mark, the engraving and the prototype are the owner's, made with AI tools. NOTICE reserves the mark; code stays MIT. Purely AI-generated images may get weak copyright protection in some jurisdictions, so the mark is protected as a trademark, not by copyright on the art |
 | Deployment | Self-hosted for v0. Workspaces stay in the data model so a hosted option remains possible later |
-| Public repository | Proposed: `Xipher-Labs/yamazumi`. Stays private under `f0x1777` until v0, then transferred (GitHub keeps issues, history and redirects). Pending confirmation |
+| Public repository | `Xipher-Labs/yamazumi`, public and open source since 2026-12-20 (transferred from `f0x1777`) |
