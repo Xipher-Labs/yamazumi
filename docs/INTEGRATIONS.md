@@ -55,6 +55,7 @@ writes a verifiable bundle:
 | `metrics.json` | Machine-readable summary, weekly percentiles, cost by dimension, checks |
 | `changes.csv` | One row per resolved change (the public change contract) |
 | `checks.json` | Attribution invariants and anomalies at export time |
+| `trend.csv` | One row per month: merged changes, cost per merged change (and P50/P90/P99), overhead, share that did not merge, CI USD, queue yield |
 | `METHODOLOGY.md` | Framework, attribution rules and CI method, as documented at export time |
 | `MANIFEST.json` | SHA-256 of every file, ledger fingerprint and tool version |
 
@@ -76,5 +77,9 @@ What investors usually ask, and where the bundle answers it:
 - Is it measured honestly? Checks, methodology, the manifest hashes, and the fact that
   unattributed spend is shown rather than dropped.
 - Did a process change work? `compare` before and after.
+
+On a team hub, `yamazumi hub serve --repo owner/name --dataroom-dir /data/dataroom` writes each
+closed month's bundle automatically (checked every 6 hours, written once). `yamazumi
+export:trend` prints the monthly trend on its own.
 
 Aggregates only: no prompts, code, transcripts or session contents leave the ledger.

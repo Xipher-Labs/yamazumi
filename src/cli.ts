@@ -78,6 +78,7 @@ const { values, positionals } = parseArgs({
     "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
     "span-hours": { type: "string", default: "24" },    // compare: window length on each side
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
+    "dataroom-dir": { type: "string" },                // hub: write each closed month's data-room bundle here
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
 });
@@ -105,7 +106,7 @@ if (!cmd) {
   yamazumi collect | collect:{local,agentsview,otel,orca,github,ci,billing} | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | ci-cost | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
-  yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
+  yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
   yamazumi hub add-member <name>
   yamazumi init                               detect repo, GitHub access and agent logs
   yamazumi up                                 collect, attribute, check and write the report
@@ -196,6 +197,22 @@ if (cmd === "hub" && sub === "serve") {
   };
   const changes = values.repo ? () => uiRows(db, values.repo!, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }) : undefined;
   serveHub(db, values.members!, values.host!, Number(values.port), recompute, changes);
+  // Monthly data-room bundles: after a month closes, export it once into <dataroom-dir>/YYYY-MM.
+  if (values["dataroom-dir"] && values.repo) {
+    const monthly = () => {
+      const now = new Date(), from = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 10);
+      const to = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
+      const dir = join(values["dataroom-dir"]!, from.slice(0, 7));
+      if (existsSync(join(dir, "MANIFEST.json"))) return;
+      try {
+        const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
+        exportDataroom(db, values.repo!, { out: dir, from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, teams, title: values.title });
+        console.error(`[hub] data-room bundle for ${from.slice(0, 7)} written to ${dir}`);
+      } catch (e) { console.error("[hub] data-room export failed", (e as Error).message); }
+    };
+    setTimeout(monthly, 120_000);
+    setInterval(monthly, 6 * 3600e3);
+  }
 } else {
 const repo = values.repo;
 if (!repo) throw new Error("--repo owner/name is required");
@@ -284,6 +301,11 @@ if (cmd === "export:dataroom") {
 }
 if (cmd === "ci-cost") {
   console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));
+}
+if (cmd === "export:trend") {
+  const { monthlyTrend } = await import("./dataroom.ts");
+  const csv = monthlyTrend(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes });
+  if (values.out) writeFileSync(values.out, csv); else process.stdout.write(csv);
 }
 if (cmd === "check") {
   const findings = runChecks(db, repo, values.prices!);

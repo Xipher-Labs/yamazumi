@@ -4,6 +4,7 @@
 //   metrics.json      summary, weekly percentiles, cost by dimension, checks
 //   changes.csv       one row per resolved change (the public change contract)
 //   checks.json       attribution invariants and anomalies at export time
+//   trend.csv         one row per month: cost per merged change P50/P90/P99, overhead, CI USD
 //   METHODOLOGY.md    how the numbers are made (attribution, framework, CI)
 //   MANIFEST.json     SHA-256 of every file, the ledger fingerprint and the tool version
 //
@@ -24,6 +25,27 @@ import { ciCost, type RunnerClass } from "./ci-cost.ts";
 const DOCS = new URL("../docs/", import.meta.url).pathname;
 const sha = (b: string | Buffer) => createHash("sha256").update(b).digest("hex");
 
+/** One row per calendar month in the ledger: the numbers a data room tracks over time. */
+export function monthlyTrend(db: DatabaseSync, repo: string, prices: string, o: { fleet?: FleetPeriod[]; classes?: RunnerClass[] } = {}): string {
+  const span = db.prepare(`SELECT min(substr(coalesce(merged_at, closed_at), 1, 7)) a, max(substr(coalesce(merged_at, closed_at), 1, 7)) b FROM prs WHERE repo=? AND coalesce(merged_at, closed_at) IS NOT NULL`).get(repo) as any;
+  const head = "month,merged_changes,agent_usd,cost_per_merged_change_usd,p50_usd,p90_usd,p99_usd,overhead,not_merged_share,ci_usd,queue_entries,queue_yield";
+  if (!span?.a) return head + "\n";
+  const rows: string[] = [head];
+  const q = (xs: number[], p: number) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor((s.length - 1) * p)] : null; };
+  const f = (x: number | null | undefined, d = 2) => (x == null || !Number.isFinite(x) ? "" : x.toFixed(d));
+  for (let m = span.a; m <= span.b; m = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 1)).toISOString().slice(0, 7)) {
+    const from = m + "-01", to = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7), 1)).toISOString().slice(0, 10);
+    const out = outcomes(db, repo, prices, from, to);
+    const direct = sumOf(out, "direct:"), merged = sumOf(out, ":merged");
+    const xs = changeDetails(db, repo, prices, { from, to: m + "-31", fleet: o.fleet, classes: o.classes }).filter((c) => c.status !== "discarded").map((c) => c.agent_usd);
+    const ci = ciCost(db, repo, from, to, { periods: o.fleet, classes: o.classes }).byWeek.reduce((a, r) => a + r.hostedUsd + r.selfHostedUsd, 0);
+    const qe = db.prepare(`SELECT sum(kind='AddedToMergeQueueEvent') adds, sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='merged') merged FROM pr_events WHERE repo=? AND at >= ? AND at < ?`).get(repo, from, to) as any;
+    rows.push([m, out.merged, f(out.total), f(out.merged ? out.total / out.merged : null), f(q(xs, 0.5)), f(q(xs, 0.9)), f(q(xs, 0.99)),
+      f(direct ? out.total / direct : null, 3), f(out.total ? (out.total - merged) / out.total : null, 4), f(ci), qe.adds ?? 0, f(qe.adds ? qe.merged / qe.adds : null, 3)].join(","));
+  }
+  return rows.join("\n") + "\n";
+}
+
 export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string; from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; teams?: Teams; title?: string; dimensions?: string[]; pdf?: (html: string, pdf: string) => void }) {
   mkdirSync(o.out, { recursive: true });
   const files: Record<string, string> = {};
@@ -38,6 +60,7 @@ export function exportDataroom(db: DatabaseSync, repo: string, o: { out: string;
 
   const changes = changeDetails(db, repo, o.prices, { from: o.from, to: o.to, fleet: o.fleet, classes: o.classes });
   write("changes.csv", changesCsv(changes.map(({ id, date, repo: r, direct_usd, coordination_usd, tokens, minutes, status }) => ({ id, date, repo: r, direct_usd, coordination_usd, tokens, minutes, status }))));
+  write("trend.csv", monthlyTrend(db, repo, o.prices, { fleet: o.fleet, classes: o.classes }));
   const checks = runChecks(db, repo, o.prices);
   write("checks.json", JSON.stringify(checks, null, 2) + "\n");
 
