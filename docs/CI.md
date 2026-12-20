@@ -74,8 +74,23 @@ same model feeds the report's "CI cost" page, the MCP `ci_cost` tool, the data-r
 | Self-hosted USD | The fleet's daily cost spread over that day's CPU minutes. If the fleet's total vCPUs are declared, CPU minutes are priced at capacity, and the rest is reported as idle capacity with CPU utilization |
 | Failed / cancelled USD | Cost of runs that ended failed or cancelled |
 
-Runner classes are matched by job label or runner name, first match wins. Defaults cover
-GitHub-hosted Linux, Linux Slim, ARM, Windows and macOS. Declare your own classes:
+Runners come in three kinds, and the model prices each one differently:
+
+| Kind | Examples | How it is priced |
+|---|---|---|
+| GitHub-hosted | `ubuntu-latest`, `ubuntu-slim`, `windows-*`, `macos-*` | Started minutes × the class's list price; GitHub bills it |
+| Third-party provider | Blacksmith, Depot, Namespace, Ubicloud, WarpBuild, RunsOn, Cirun | Minutes (or seconds) × price per vCPU-minute, with vCPUs read from the runner label (for example `blacksmith-4vcpu-…`, `depot-ubuntu-24.04-8`, `ubicloud-standard-4`); the vendor bills it |
+| Self-hosted | your own machines | The fleet's fixed cost spread over CPU minutes |
+
+Default third-party prices were checked on 2026-12-20 against public comparisons and vendor
+pages, and sources disagree on some of them. Treat them as a starting point and declare your
+contract's prices. Providers that run in your own cloud account (RunsOn, Cirun) and BuildJet,
+reported shut down in 2026, have no default price: their minutes show as *unpriced*, never as
+zero.
+
+Runner classes are matched by job label or runner name; the first match wins. `match` is a
+substring; `pattern` is a regular expression whose first capture group, if any, is the vCPU
+count. Declare your own:
 
 ```json
 {
@@ -83,7 +98,9 @@ GitHub-hosted Linux, Linux Slim, ARM, Windows and macOS. Declare your own classe
   "classes": [
     { "match": "cap-medium", "vcpus": 4 },
     { "match": "cap-small", "vcpus": 2 },
-    { "match": "ubuntu-latest", "vcpus": 2, "usd_per_minute": 0.006, "hosted": true }
+    { "match": "ubuntu-latest", "vcpus": 2, "usd_per_minute": 0.006, "kind": "github" },
+    { "pattern": "^blacksmith-(\\d+)vcpu", "kind": "provider", "provider": "Blacksmith", "usd_per_vcpu_minute": 0.002 },
+    { "pattern": "runner=(\\d+)cpu", "kind": "provider", "provider": "RunsOn", "usd_per_vcpu_minute": 0.0007, "billing": "second" }
   ]
 }
 ```

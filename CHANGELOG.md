@@ -17,6 +17,9 @@ always called out, because they change the numbers.
 - `alerts`: threshold rules with an optional webhook, also evaluated daily on the hub.
 - Data room: `trend.csv` (one row per month), and automatic monthly bundles on the hub
   (`--dataroom-dir`).
+- CI cost covers third-party runner providers (Blacksmith, Depot, Namespace, Ubicloud,
+  WarpBuild, RunsOn, Cirun): vCPUs from runner labels, per-vCPU-minute prices with dated
+  defaults, per-second or per-minute billing; unknown prices are reported as unpriced hours.
 - `queue`: merge-queue health (groups built per merge, cancelled and failed share, green-group
   P50/P90, slowest merge_group workflows and jobs, removals by reason).
 - `explain` adds the PR's CI cost and the total; collect:github is incremental.

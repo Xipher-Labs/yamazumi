@@ -39,7 +39,7 @@ export function monthlyTrend(db: DatabaseSync, repo: string, prices: string, o: 
     const out = outcomes(db, repo, prices, from, to);
     const direct = sumOf(out, "direct:"), merged = sumOf(out, ":merged");
     const xs = changeDetails(db, repo, prices, { from, to: m + "-31", fleet: o.fleet, classes: o.classes }).filter((c) => c.status !== "discarded").map((c) => c.agent_usd);
-    const ci = ciCost(db, repo, from, to, { periods: o.fleet, classes: o.classes }).byWeek.reduce((a, r) => a + r.hostedUsd + r.selfHostedUsd, 0);
+    const ci = ciCost(db, repo, from, to, { periods: o.fleet, classes: o.classes }).byWeek.reduce((a, r) => a + r.hostedUsd + r.providerUsd + r.selfHostedUsd, 0);
     const qe = db.prepare(`SELECT sum(kind='AddedToMergeQueueEvent') adds, sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='merged') merged FROM pr_events WHERE repo=? AND at >= ? AND at < ?`).get(repo, from, to) as any;
     rows.push([m, out.merged, f(out.total), f(out.merged ? out.total / out.merged : null), f(q(xs, 0.5)), f(q(xs, 0.9)), f(q(xs, 0.99)),
       f(direct ? out.total / direct : null, 3), f(out.total ? (out.total - merged) / out.total : null, 4), f(ci), qe.adds ?? 0, f(qe.adds ? qe.merged / qe.adds : null, 3)].join(","));
