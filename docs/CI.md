@@ -34,17 +34,24 @@ CI tables to DevLake (`yz_ci_runs`, `yz_ci_jobs`, `yz_billing`, view `yz_ci_week
 | Runner hours per merged PR | Runner hours of the week ÷ PRs merged that week |
 | Runner time failed/cancelled | Share of runner hours spent in jobs that failed or were cancelled |
 | Wait for a runner | Job `started - created`, P50/P90/P99, and share over 5 minutes |
-| Fleet cost per merged PR | `--ci-fleet-usd-month` × 12 ÷ 52 ÷ merged PRs. Self-hosted runners cost the same whether they are busy or idle, so this is a fixed cost spread over output |
+| Fleet cost per merged PR | Each day gets its share of the monthly price of the fleet period that covers it (`usd_month` × 12 ÷ 365), divided by the PRs merged on those days. Self-hosted runners cost the same busy or idle, so this is a fixed cost spread over output |
+| Runner utilization | Self-hosted runner hours ÷ (`runners` × 24 h) on the days a fleet period covers |
 
 GitHub-hosted minutes are billed by GitHub and come from the billing API as billed. A
 runner counts as self-hosted when its job carries the `self-hosted` label.
+
+## Fleet cost
+
+The fleet changes over time, so its cost is a list of periods in
+`~/.config/yamazumi/ci-fleet.json` (path: `--ci-fleet`). See
+`config/ci-fleet.example.json`. Days outside every period show no fleet cost.
 
 ## Usage
 
 ```bash
 GITHUB_TOKEN=$(gh auth token) node src/cli.ts collect:ci --repo owner/name --ci-since 2026-11-20
 node src/cli.ts collect:billing --repo owner/name
-node src/cli.ts report --repo owner/name --from 2026-11-20 --to 2026-12-21 --ci-fleet-usd-month 400
+node src/cli.ts report --repo owner/name --from 2026-11-20 --to 2026-12-21   # reads ~/.config/yamazumi/ci-fleet.json
 node src/cli.ts export:devlake --repo owner/name
 ```
 

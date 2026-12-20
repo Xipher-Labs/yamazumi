@@ -2,6 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
 
+export type FleetPeriod = { from: string; to?: string; usd_month: number; runners?: number; note?: string };
 type Price = { input: number; cache_read: number; cache_write: number; output: number };
 
 function loadPrices(path: string): Record<string, Price> {
@@ -25,7 +26,7 @@ function quantile(xs: number[], q: number): number {
   return s[lo] + (s[hi] - s[lo]) * (i - lo);
 }
 
-export function report(db: DatabaseSync, repo: string, from: string, to: string, pricesPath: string, scope?: string, cohortFrom?: string, ciFleetUsdMonth?: number): string {
+export function report(db: DatabaseSync, repo: string, from: string, to: string, pricesPath: string, scope?: string, cohortFrom?: string, fleet: FleetPeriod[] = []): string {
   // Scope calls to the repository's working directories (cwd LIKE %<scope>%).
   const like = `%${scope ?? repo.split("/")[1]}%`;
   db.exec("DROP VIEW IF EXISTS scoped_calls");
@@ -116,7 +117,7 @@ export function report(db: DatabaseSync, repo: string, from: string, to: string,
   out.push("## 5. Overhead multiplier", "", `Total output / direct output = **${fmt(total / direct, 2)}x** (1.00 = every token charged to a change).`, "");
   out.push(table(["Bucket", "Output tokens", "%"], ov.map((r) => [r.k, M(r.o), pct(r.o, total)])));
   out.push("");
-  out.push(...ciSection(db, repo, from, to, ciFleetUsdMonth));
+  out.push(...ciSection(db, repo, from, to, fleet));
   return out.join("\n");
 }
 
@@ -124,7 +125,7 @@ export function report(db: DatabaseSync, repo: string, from: string, to: string,
 const minutes = (a: string, b: string) => `max(0, (julianday(${b}) - julianday(${a})) * 1440)`;
 
 /** CI time and cost: GitHub Actions runs (all), jobs (sampled) and billed usage. */
-function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fleetUsdMonth?: number): string[] {
+function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fleet: FleetPeriod[]): string[] {
   const all = <T>(sql: string, ...p: any[]) => db.prepare(sql).all(...p) as T[];
   const runs = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND created_at BETWEEN ? AND ?").get(repo, from, to) as any).n;
   if (!runs) return [];
@@ -148,12 +149,36 @@ function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fle
       (SELECT sum(run_min) FROM j WHERE j.wk=r.wk AND hosted=1) / 60.0 hosted_h,
       (SELECT sum(run_min) FROM j WHERE j.wk=r.wk AND conclusion IN ('failure','cancelled')) / NULLIF((SELECT sum(run_min) FROM j WHERE j.wk=r.wk), 0) waste
     FROM r GROUP BY 1 ORDER BY 1`, repo, from, to, repo, from, to, repo);
-  // Self-hosted runners are a fixed monthly cost; charge each week its share and divide by merged PRs.
-  const fleetWeek = fleetUsdMonth ? (fleetUsdMonth * 12) / 52 : undefined;
-  out.push(table(["Week", "Runs", "Failed", "Cancelled", "Re-run", "Merge-queue runs (failed)", "Runner h self-hosted", "Runner h GitHub", "Runner h per merged PR", "Runner time failed/cancelled", "Self-hosted fleet USD per merged PR"],
-    wk.map((w) => [w.wk, fmt(w.runs), pct(w.fail, 1), pct(w.cancel, 1), pct(w.rerun, 1), `${fmt(w.mq)} (${fmt(w.mq_fail)})`,
-      fmt(w.self_h * sample), fmt(w.hosted_h * sample), fmt(((w.self_h + w.hosted_h) * sample) / w.merged, 1), w.waste == null ? "–" : pct(w.waste, 1),
-      fleetWeek && w.merged ? fmt(fleetWeek / w.merged, 2) : "–"])));
+  // Self-hosted runners are a fixed cost: charge each day its share of the monthly price of the
+  // fleet period covering it, and divide by the PRs merged on those same days.
+  const mergedDays = all<{ d: string; n: number }>(`SELECT date(merged_at) d, count(*) n FROM prs
+    WHERE repo=? AND merged_at IS NOT NULL GROUP BY 1`, repo);
+  const mergedOn = new Map(mergedDays.map((r) => [r.d, r.n]));
+  const selfH = new Map(all<{ d: string; h: number }>(`SELECT date(r.created_at) d, sum(${minutes("j.started_at", "j.completed_at")}) / 60.0 h
+    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE j.repo=? AND j.hosted=0 GROUP BY 1`, repo).map((r) => [r.d, r.h * sample]));
+  const fleetOf = (week: string) => {
+    let usd = 0, merged = 0, capacityH = 0, usedH = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(Date.parse(`${week}T00:00:00Z`) + i * 86400e3).toISOString().slice(0, 10);
+      if (d < from.slice(0, 10) || d > to.slice(0, 10)) continue;
+      const p = fleet.find((f) => d >= f.from && (!f.to || d < f.to));
+      if (!p) continue;
+      usd += (p.usd_month * 12) / 365;
+      merged += mergedOn.get(d) ?? 0;
+      capacityH += (p.runners ?? 0) * 24;
+      usedH += selfH.get(d) ?? 0;
+    }
+    return { usd, merged, capacityH, usedH };
+  };
+  out.push(table(["Week", "Runs", "Failed", "Cancelled", "Re-run", "Merge-queue runs (failed)", "Runner h self-hosted", "Runner h GitHub", "Runner h per merged PR", "Runner time failed/cancelled", "Fleet USD", "Fleet USD per merged PR", "Runner utilization"],
+    wk.map((w) => {
+      const f = fleetOf(w.wk);
+      return [w.wk, fmt(w.runs), pct(w.fail, 1), pct(w.cancel, 1), pct(w.rerun, 1), `${fmt(w.mq)} (${fmt(w.mq_fail)})`,
+        fmt(w.self_h * sample), fmt(w.hosted_h * sample), fmt(((w.self_h + w.hosted_h) * sample) / w.merged, 1),
+        w.waste == null ? "–" : pct(w.waste, 1),
+        f.usd ? fmt(f.usd, 0) : "–", f.usd && f.merged ? fmt(f.usd / f.merged, 2) : "–",
+        f.capacityH ? pct(f.usedH, f.capacityH) : "–"];
+    })));
   out.push("");
 
   // Queue time: how long a job waited for a runner. Jobs never picked up (no started_at) are excluded.

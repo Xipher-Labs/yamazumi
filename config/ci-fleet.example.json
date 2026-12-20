@@ -1,0 +1,6 @@
+{
+  "periods": [
+    { "from": "2026-01-01", "to": "2026-02-01", "usd_month": 400, "runners": 12, "note": "three 4-runner hosts" },
+    { "from": "2026-02-01", "usd_month": 250, "runners": 60, "note": "one larger host" }
+  ]
+}

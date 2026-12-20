@@ -14,7 +14,7 @@ import { collectBilling, collectCi } from "./collectors/ci.ts";
 import { attribute } from "./attribute.ts";
 import { report } from "./report.ts";
 import { exportDevlake } from "./export-devlake.ts";
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { platform } from "node:os";
 import { addMember, loadAgentConfig, pushToHub, saveAgentConfig, serveHub } from "./team.ts";
@@ -49,7 +49,7 @@ const { values, positionals } = parseArgs({
     "agent-config": { type: "string", default: join(homedir(), ".config/yamazumi/agent.json") },
     "ci-since": { type: "string" },                  // default: 30 days ago
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
-    "ci-fleet-usd-month": { type: "string" },          // monthly cost of the self-hosted runner fleet
+    "ci-fleet": { type: "string", default: join(homedir(), ".config/yamazumi/ci-fleet.json") }, // self-hosted fleet cost periods
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
     "orca-dir": { type: "string", default: join(homedir(), "Library/Application Support/orca") },
   },
@@ -170,7 +170,7 @@ if (cmd === "attribute" || cmd === "report") {
   }
   if (cmd === "attribute") attribute(db, repo);
   else {
-    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], values["ci-fleet-usd-month"] ? Number(values["ci-fleet-usd-month"]) : undefined);
+    const md = report(db, repo, values.from!, values.to!, values.prices!, values.scope, values["cohort-from"], existsSync(values["ci-fleet"]!) ? JSON.parse(readFileSync(values["ci-fleet"]!, "utf8")).periods : []);
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }
