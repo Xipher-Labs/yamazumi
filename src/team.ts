@@ -118,7 +118,8 @@ export function ingest(db: DatabaseSync, member: string, p: Payload): { calls: n
   const ph = (cols: readonly string[]) => cols.map(() => "?").join(",");
   const upCall = db.prepare(`INSERT INTO llm_calls (${CALL_COLS.join(",")}, member, machine) VALUES (${ph(CALL_COLS)},?,?)
     ON CONFLICT(tool, call_id) DO UPDATE SET ${CALL_COLS.filter((c) => c !== "tool" && c !== "call_id").map((c) => `${c}=excluded.${c}`).join(",")},
-    member=excluded.member, machine=excluded.machine`);
+    machine=excluded.machine
+    WHERE llm_calls.member IS NULL OR llm_calls.member = excluded.member`); // members cannot overwrite each other
   const upSession = db.prepare(`INSERT OR REPLACE INTO sessions (${SESSION_COLS.join(",")}, source_file) VALUES (${ph(SESSION_COLS)},?)`);
   const upEvidence = db.prepare(`INSERT INTO session_pr_evidence (${EVIDENCE_COLS.join(",")}) VALUES (${ph(EVIDENCE_COLS)})
     ON CONFLICT DO UPDATE SET hits = max(hits, excluded.hits)`);
