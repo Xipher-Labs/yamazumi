@@ -35,10 +35,27 @@ CI tables to DevLake (`yz_ci_runs`, `yz_ci_jobs`, `yz_billing`, view `yz_ci_week
 | Runner time failed/cancelled | Share of runner hours spent in jobs that failed or were cancelled |
 | Wait for a runner | Job `started - created`, P50/P90/P99, and share over 5 minutes |
 | Fleet cost per merged PR | Each day gets its share of the monthly price of the fleet period that covers it (`usd_month` × 12 ÷ 365), divided by the PRs merged on those days. Self-hosted runners cost the same busy or idle, so this is a fixed cost spread over output |
-| Runner utilization | Self-hosted runner hours ÷ (`runners` × 24 h) on the days a fleet period covers |
+| Runner wait P90 per week | Self-hosted job `started - created`. Runner count is not capacity: many runner processes can share one host, so saturation shows as wait and slower jobs, not as busy runners ÷ registered runners |
 
 GitHub-hosted minutes are billed by GitHub and come from the billing API as billed. A
 runner counts as self-hosted when its job carries the `self-hosted` label.
+
+## When a self-hosted fleet is saturated
+
+Busy runners ÷ registered runners understates saturation when runner processes share a
+host. Better signals, from the Licitar case:
+
+- runner wait P90 above 5 minutes for two days or more;
+- typical jobs running 1.4× slower than their uncontended baseline;
+- host CPU above 80–85% (needs the host's metrics, not GitHub's; not collected yet).
+
+## Before / after a change
+
+`compare --cut <ISO time> [--span-hours 24]` puts the same-length windows on each side of a
+change (a CI fix, a queue policy) side by side: merge-group minutes, failed and cancelled
+groups, PRs merged per hour, queue yield, manual removals, runner wait and runner hours per
+merged PR. Short windows are noisy, and a window can merge PRs that entered the queue
+before it, so yield can exceed 1. Compare at least a week on each side before concluding.
 
 ## Fleet cost
 

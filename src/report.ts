@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { readFileSync, existsSync } from "node:fs";
 
-export type FleetPeriod = { from: string; to?: string; usd_month: number; runners?: number; note?: string };
+export type FleetPeriod = { from: string; to?: string; usd_month: number; note?: string };
 type Price = { input: number; cache_read: number; cache_write: number; output: number };
 
 function loadPrices(path: string): Record<string, Price> {
@@ -154,10 +154,13 @@ function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fle
   const mergedDays = all<{ d: string; n: number }>(`SELECT date(merged_at) d, count(*) n FROM prs
     WHERE repo=? AND merged_at IS NOT NULL GROUP BY 1`, repo);
   const mergedOn = new Map(mergedDays.map((r) => [r.d, r.n]));
-  const selfH = new Map(all<{ d: string; h: number }>(`SELECT date(r.created_at) d, sum(${minutes("j.started_at", "j.completed_at")}) / 60.0 h
-    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE j.repo=? AND j.hosted=0 GROUP BY 1`, repo).map((r) => [r.d, r.h * sample]));
+  // Runner count is not capacity: many runner processes can share one host. Saturation shows up
+  // as runner wait (and slower jobs), so the table reports the self-hosted wait per week.
+  const waits = all<{ wk: string; m: number }>(`SELECT date(r.created_at, 'weekday 0', '-6 days') wk,
+      ${minutes("j.created_at", "j.started_at")} m FROM ci_jobs j JOIN ci_runs r USING(repo, run_id)
+    WHERE j.repo=? AND j.hosted=0 AND j.started_at IS NOT NULL AND r.created_at BETWEEN ? AND ?`, repo, from, to);
   const fleetOf = (week: string) => {
-    let usd = 0, merged = 0, capacityH = 0, usedH = 0;
+    let usd = 0, merged = 0;
     for (let i = 0; i < 7; i++) {
       const d = new Date(Date.parse(`${week}T00:00:00Z`) + i * 86400e3).toISOString().slice(0, 10);
       if (d < from.slice(0, 10) || d > to.slice(0, 10)) continue;
@@ -165,19 +168,18 @@ function ciSection(db: DatabaseSync, repo: string, from: string, to: string, fle
       if (!p) continue;
       usd += (p.usd_month * 12) / 365;
       merged += mergedOn.get(d) ?? 0;
-      capacityH += (p.runners ?? 0) * 24;
-      usedH += selfH.get(d) ?? 0;
     }
-    return { usd, merged, capacityH, usedH };
+    return { usd, merged };
   };
-  out.push(table(["Week", "Runs", "Failed", "Cancelled", "Re-run", "Merge-queue runs (failed)", "Runner h self-hosted", "Runner h GitHub", "Runner h per merged PR", "Runner time failed/cancelled", "Fleet USD", "Fleet USD per merged PR", "Runner utilization"],
+  out.push(table(["Week", "Runs", "Failed", "Cancelled", "Re-run", "Merge-queue runs (failed)", "Runner h self-hosted", "Runner h GitHub", "Runner h per merged PR", "Runner time failed/cancelled", "Fleet USD", "Fleet USD per merged PR", "Runner wait P90 (min)", "Waited > 5 min"],
     wk.map((w) => {
       const f = fleetOf(w.wk);
       return [w.wk, fmt(w.runs), pct(w.fail, 1), pct(w.cancel, 1), pct(w.rerun, 1), `${fmt(w.mq)} (${fmt(w.mq_fail)})`,
         fmt(w.self_h * sample), fmt(w.hosted_h * sample), fmt(((w.self_h + w.hosted_h) * sample) / w.merged, 1),
         w.waste == null ? "–" : pct(w.waste, 1),
         f.usd ? fmt(f.usd, 0) : "–", f.usd && f.merged ? fmt(f.usd / f.merged, 2) : "–",
-        f.capacityH ? pct(f.usedH, f.capacityH) : "–"];
+        fmt(quantile(waits.filter((x) => x.wk === w.wk).map((x) => x.m), 0.9), 1),
+        pct(waits.filter((x) => x.wk === w.wk && x.m > 5).length, waits.filter((x) => x.wk === w.wk).length)];
     })));
   out.push("");
 
