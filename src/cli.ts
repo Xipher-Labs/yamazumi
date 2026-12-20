@@ -95,7 +95,7 @@ if (!cmd) {
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787]
   yamazumi hub add-member <name>
-  yamazumi demo                               synthetic ledger (acme/checkout) to try everything
+  yamazumi demo                               synthetic ledger (another-boring-company/checkout) to try everything
   yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`);
   process.exit(1);
 }

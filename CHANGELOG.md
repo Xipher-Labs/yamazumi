@@ -11,7 +11,7 @@ always called out, because they change the numbers.
 - Agent skill in `integrations/skills/yamazumi`.
 - `export:dataroom`: report, metrics.json, changes.csv, checks.json, METHODOLOGY.md and a
   SHA-256 MANIFEST.json.
-- `yamazumi demo`: deterministic synthetic ledger (acme/checkout) for trying everything.
+- `yamazumi demo`: deterministic synthetic ledger (another-boring-company/checkout) for trying everything.
 
 ## 0.1.0 — 2026-12-20
 

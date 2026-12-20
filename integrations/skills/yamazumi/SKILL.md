@@ -37,4 +37,4 @@ CLI (`yamazumi …`, or `npx yamazumi …`, or `node src/cli.ts …` from a clon
 - `yamazumi report --repo R --html r.html --pdf r.pdf`: print-ready report in the Yamazumi look.
 - `yamazumi export:dataroom --repo R --out dir`: data-room bundle (report, metrics.json,
   changes.csv, checks.json, METHODOLOGY.md, MANIFEST.json with SHA-256 hashes).
-- `yamazumi demo`: synthetic ledger (`acme/checkout`) for trying any of the above.
+- `yamazumi demo`: synthetic ledger (`another-boring-company/checkout`) for trying any of the above.
