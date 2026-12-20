@@ -61,6 +61,33 @@ What this retires in Yamazumi: the Claude Code and Codex transcript parsers
 (src/collectors/claude.ts, codex.ts) once agentsview parity is verified. What stays:
 orchestrator adapters (Orca), attribution, PR lifecycle events, metrics, reports.
 
+## Running it
+
+Hub (on a server, behind a TLS reverse proxy):
+
+```bash
+cd deploy && cp .env.example .env        # set YAMAZUMI_REPO and GITHUB_TOKEN (read-only scopes)
+docker compose --profile team up -d yamazumi-hub
+docker compose exec yamazumi-hub node src/cli.ts hub add-member alice --members /data/hub-members.json
+```
+
+Each member (token shown once by `add-member`):
+
+```bash
+# agentsview indexes the local agent logs; run it natively, not in a container with
+# bind-mounted folders (SQLite WAL over macOS bind mounts crashes with SIGBUS).
+yamazumi agent install --hub https://yamazumi.example.com --token yz_... \
+  --repo owner/name --collector agentsview
+```
+
+The agent runs every 15 minutes (launchd on macOS, a systemd user timer on Linux),
+re-sends the last 3 days idempotently, and stores its token in
+`~/.config/yamazumi/agent.json` with mode 0600.
+
+Hub security in v0: per-member bearer tokens stored as SHA-256 hashes and compared in
+constant time; 64 MiB request cap; a member cannot overwrite another member's rows;
+paths (cwd) and branch names are sent because attribution needs them.
+
 ## Open questions
 
 - Parity check: agentsview totals versus Yamazumi's validated ledger for the same window.

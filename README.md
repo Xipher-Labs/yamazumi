@@ -6,6 +6,8 @@ A measurement framework and a small local CLI for agentic software delivery.
   composite metrics that decompose (cost per outcome = Overhead × Intensity ÷ Yield).
 - **Stack**: [docs/STACK.md](docs/STACK.md) — reuses agent OpenTelemetry, an OTel
   Collector and Apache DevLake; Yamazumi adds attribution and composite metrics.
+- **Teams**: [docs/TEAMS.md](docs/TEAMS.md) — agentsview on each machine, a metadata-only
+  push agent, and a self-hosted hub.
 - **Attribution method**: [docs/ATTRIBUTION.md](docs/ATTRIBUTION.md) — how agent tokens are
   counted once and charged to pull requests.
 
