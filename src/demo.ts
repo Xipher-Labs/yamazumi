@@ -1,10 +1,13 @@
-// `yamazumi demo`: builds a synthetic ledger for a fictional repository (acme/checkout) so
+// `yamazumi demo`: builds a synthetic ledger for a fictional company (Another Boring Company,
+// repository another-boring-company/checkout) so
 // anyone can try every command, the MCP server and the PDF report without real data.
-// Deterministic (seeded), so the same command always produces the same numbers.
+// Deterministic (seeded), so the same command always produces the same numbers. One week has a
+// CI incident: a flaky end-to-end test fails runs, ejects PRs from the merge queue and makes
+// agents spend extra sessions chasing it, so reports have a real-looking cause to find.
 import type { DatabaseSync } from "node:sqlite";
 import { attribute } from "./attribute.ts";
 
-export const DEMO_REPO = "acme/checkout";
+export const DEMO_REPO = "another-boring-company/checkout";
 
 function rng(seed: number) {
   let s = seed >>> 0;
@@ -35,7 +38,7 @@ export function buildDemo(db: DatabaseSync, opts: { weeks?: number; end?: string
   let n = 100, callId = 0, runId = 1, jobId = 1;
   const burst = (tool: string, sid: string, t0: number, k: number, model: string, cwd: string, branch: string | null, ctx: number) => {
     for (let i = 0; i < k; i++) {
-      const t = t0 + i * (2 + r.next() * 4) * 60e3;
+      const t = t0 + i * (0.4 + r.next() * 1.2) * 60e3;
       if (t >= end) break; // nothing after the demo's end date
       call.run(tool, `c${++callId}`, sid, iso(t), model, cwd, branch, Math.round(r.logn(7, 0.6)), Math.round(ctx * (0.6 + r.next() * 0.8)), Math.round(r.logn(9, 1)), Math.round(r.logn(6.3, 0.8)));
     }
@@ -46,47 +49,50 @@ export function buildDemo(db: DatabaseSync, opts: { weeks?: number; end?: string
   const prNumbers: number[] = [];
   for (let w = 0; w < weeks; w++) {
     const perWeek = Math.round(18 + w * 4 + r.next() * 6);
+    const incident = w === weeks - 3; // the flaky-test week
     for (let i = 0; i < perWeek; i++) {
       const num = ++n, area = r.pick(AREAS);
       const tier = area === "payments" || area === "accounts" ? (r.next() < 0.7 ? "S" : "N") : r.next() < 0.1 ? "D" : r.next() < 0.2 ? "S" : "N";
       const lines = Math.round(r.logn(tier === "S" ? 6 : 5, 1.1));
       const created = start + (w * 7 + r.next() * 7) * 864e5;
-      const hoursOpen = r.logn(tier === "S" ? 3.2 : 2.3, 0.8);
+      const hoursOpen = r.logn(tier === "S" ? 3.2 : 2.3, 0.8) * (incident ? 2.2 : 1);
       const u = r.next(), fate = created + hoursOpen * 36e5 > end ? "open" : u < 0.05 ? "closed" : "merged";
       const closedAt = fate === "open" ? null : created + hoursOpen * 36e5;
       const executor = r.next() < 0.65 ? "Claude" : "Codex";
       const branch = `${r.pick(["feature", "fix", "chore"])}/${area}-${num}`;
-      const rounds = Math.round(r.logn(tier === "S" ? 1.2 : 0.4, 0.6));
+      const rounds = Math.min(12, Math.round(r.logn(tier === "S" ? 1.2 : 0.4, 0.6)));
       pr.run(DEMO_REPO, num, `${r.pick(["Add", "Fix", "Refactor", "Harden", "Speed up"])} ${area} ${r.pick(["flow", "API", "job", "validation", "cache", "UI"])}`, fate === "merged" ? "MERGED" : fate === "closed" ? "CLOSED" : "OPEN",
         "agent-bot", branch, "main", iso(created), fate === "merged" ? iso(closedAt!) : null, closedAt ? iso(closedAt) : null,
         Math.round(lines * 0.7), Math.round(lines * 0.3), Math.max(1, Math.round(lines / 60)), Math.max(1, Math.round(lines / 80)), rounds,
         `P${tier === "S" ? r.pick([0, 1, 1]) : r.pick([1, 2, 2, 3])},area:${area}`, tier, executor);
       prNumbers.push(num);
       // worker sessions on the branch, sized by change size and tier
-      const workers = 1 + (r.next() < 0.3 ? 1 : 0) + rounds;
+      const workers = 1 + (r.next() < 0.3 ? 1 : 0) + rounds + (incident && r.next() < 0.6 ? 2 : 0); // + sessions chasing the flaky test
       for (let s = 0; s < workers; s++) {
         const tool = s === 0 ? (executor === "Claude" ? "claude-code" : "codex") : "codex";
         const sid = `${tool}-${num}-${s}`, cwd = `/work/checkout-worktrees/${num}`;
         sess.run(tool, sid, cwd, branch);
-        const k = Math.round(Math.min(900, r.logn(3.4, 0.7) * Math.sqrt(lines / 40) * (tier === "S" ? 1.6 : 1)));
+        const chasing = incident && s >= workers - 2 && workers > 2; // sessions re-running and debugging the flaky test
+        const k = Math.round(Math.min(900, r.logn(3.4, 0.7) * Math.sqrt(lines / 40) * (tier === "S" ? 1.6 : 1) * (chasing ? 2.5 : 1)));
         burst(tool, sid, created - 1800e3 + s * 3 * 36e5, Math.max(5, k), tool === "codex" ? "gpt-6.2-sol" : r.pick(["claude-opus-5-5", "claude-sonnet-5-5"]), cwd, branch, r.logn(11.4, 0.4));
         if (s === 0 && fate !== "open" && r.next() < 0.15) burst(tool, sid, closedAt! + 3 * 36e5, 20, "claude-sonnet-5-5", cwd, branch, 80_000); // after close
       }
       ev.run("claude-code", orchestrator, DEMO_REPO, num, "pr-link", 1 + Math.round(r.next() * (tier === "S" ? 4 : 1)));
       // merge queue and CI
       if (fate === "merged") {
-        const entries = 1 + (r.next() < 0.25 ? 1 : 0) + (r.next() < 0.06 ? 2 : 0);
+        const entries = 1 + (r.next() < (incident ? 0.7 : 0.25) ? 1 : 0) + (r.next() < (incident ? 0.35 : 0.06) ? 2 : 0);
         for (let e = 0; e < entries; e++) {
           const at = closedAt! - (entries - e) * 50 * 60e3;
           pe.run(DEMO_REPO, num, "AddedToMergeQueueEvent", iso(at), null);
-          pe.run(DEMO_REPO, num, "RemovedFromMergeQueueEvent", iso(at + 40 * 60e3), e === entries - 1 ? "MERGED" : r.pick(["MANUAL", "FAILED_CHECKS", "MANUAL", "MERGE_CONFLICT"]));
+          pe.run(DEMO_REPO, num, "RemovedFromMergeQueueEvent", iso(at + 40 * 60e3), e === entries - 1 ? "MERGED" : incident ? r.pick(["FAILED_CHECKS", "FAILED_CHECKS", "CHECKS_TIMED_OUT"]) : r.pick(["MANUAL", "FAILED_CHECKS", "MANUAL", "MERGE_CONFLICT"]));
         }
       }
-      const runs = 2 + Math.round(r.logn(1, 0.6));
+      const runs = 2 + Math.round(r.logn(1, 0.6)) + (incident ? 4 : 0);
       for (let k = 0; k < runs; k++) {
-        const t = created + (k + 1) * 30 * 60e3, concl = r.next() < 0.12 ? "cancelled" : r.next() < 0.08 ? "failure" : "success", id = runId++;
-        run.run(DEMO_REPO, id, 1, r.pick(["CI", "CI", "E2E"]), k === runs - 1 && fate === "merged" ? "merge_group" : "pull_request", branch, `sha${id}`, num, "completed", concl, iso(t), iso(t + 6e4), iso(t + 20 * 60e3), 1);
-        for (let j = 0; j < 3; j++) job.run(DEMO_REPO, jobId++, id, `job-${j}`, concl, iso(t), iso(t + (0.5 + r.logn(0, 1)) * 60e3), iso(t + (8 + r.next() * 12) * 60e3));
+        const t = created + (k + 1) * 30 * 60e3, concl = r.next() < 0.12 ? "cancelled" : r.next() < (incident ? 0.45 : 0.08) ? "failure" : "success", id = runId++;
+        const flaky = incident && concl === "failure";
+        run.run(DEMO_REPO, id, flaky ? 2 : 1, flaky ? "E2E" : r.pick(["CI", "CI", "E2E"]), k === runs - 1 && fate === "merged" ? "merge_group" : "pull_request", branch, `sha${id}`, num, "completed", concl, iso(t), iso(t + 6e4), iso(t + 20 * 60e3), 1);
+        for (let j = 0; j < 3; j++) job.run(DEMO_REPO, jobId++, id, flaky && j === 2 ? "e2e-checkout-payment" : `job-${j}`, flaky && j < 2 ? "success" : concl, iso(t), iso(t + (0.5 + r.logn(0, 1)) * 60e3), iso(t + (8 + r.next() * 12) * 60e3));
       }
     }
   }

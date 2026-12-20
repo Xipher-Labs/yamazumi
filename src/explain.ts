@@ -9,7 +9,8 @@ export type SessionShare = { tool: string; session: string; role: string; via: "
 export type Explanation = {
   number: number; title: string; tier: string | null; priority: string | null; area: string | null; status: string;
   directUsd: number; coordinationUsd: number; tokens: { input: number; cacheRead: number; cacheWrite: number; output: number };
-  sessions: SessionShare[]; lines: number; hoursOpen: number | null; reviewRounds: number; queueEntries: number; ciRuns: number; drivers: string[];
+  sessions: SessionShare[]; lines: number; hoursOpen: number | null; reviewRounds: number; queueEntries: number; ciRuns: number; ciFailed: number;
+  queueFailedChecks: number; failingWorkflow: string | null; drivers: string[];
 };
 
 const usdParts = (p: ReturnType<typeof loadPricer>, u: Usage) => ({
@@ -55,7 +56,10 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   const coordinationUsd = sessions.filter((s) => s.via === "coordination").reduce((a, s) => a + s.usd, 0);
   const total = directUsd + coordinationUsd;
   const queueEntries = (db.prepare("SELECT count(*) n FROM pr_events WHERE repo=? AND number=? AND kind='AddedToMergeQueueEvent'").get(repo, number) as any).n;
-  const ciRuns = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND pr_number=?").get(repo, number) as any).n;
+  const ci = db.prepare(`SELECT count(*) n, coalesce(sum(conclusion='failure'), 0) failed, coalesce(sum(attempt > 1), 0) reruns FROM ci_runs WHERE repo=? AND pr_number=?`).get(repo, number) as any;
+  const ciRuns = ci.n as number, ciFailed = ci.failed as number;
+  const failingWorkflow = (db.prepare(`SELECT workflow, count(*) n FROM ci_runs WHERE repo=? AND pr_number=? AND conclusion='failure' GROUP BY 1 ORDER BY 2 DESC LIMIT 1`).get(repo, number) as any)?.workflow ?? null;
+  const queueFailedChecks = (db.prepare(`SELECT count(*) n FROM pr_events WHERE repo=? AND number=? AND kind='RemovedFromMergeQueueEvent' AND lower(detail) IN ('failed_checks','checks_timed_out')`).get(repo, number) as any).n as number;
   const end = pr.merged_at ?? pr.closed_at;
   const hoursOpen = end ? (Date.parse(end) - Date.parse(pr.created_at)) / 36e5 : null;
   const lines = (pr.additions ?? 0) + (pr.deletions ?? 0);
@@ -64,13 +68,15 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   const pct = (a: number) => Math.round((100 * a) / Math.max(total, 1e-9)) + "%";
   if (total && coordinationUsd / total >= 0.6) drivers.push(`Mostly coordination (${pct(coordinationUsd)}): coordinating sessions spent their attention on this PR.`);
   const cache = tokens.cacheRead + tokens.cacheWrite;
-  if (total && cache / total >= 0.7) {
-    const top = sessions.find((x) => x.via === "direct");
+  const top = sessions.find((x) => x.via === "direct");
+  if (total && cache / total >= 0.85 && (top?.avgContextK ?? 0) >= 150) {
     drivers.push(`Long contexts: cached tokens are ${pct(cache)} of the cost${tokens.cacheWrite > tokens.cacheRead ? " (mostly cache writes, so the context was rebuilt often)" : ""}${top ? `; the largest working session averaged ${top.avgContextK}k tokens per call over ${top.calls.toLocaleString("en-US")} calls` : ""}.`);
   }
   const longest = sessions.filter((s) => s.via === "direct").sort((a, b) => b.hours - a.hours)[0];
   if (longest && longest.hours >= 8) drivers.push(`A ${Math.round(longest.hours)}-hour working session.`);
-  if (queueEntries >= 3) drivers.push(`Entered the merge queue ${queueEntries} times.`);
+  if (ciFailed >= 3 && ciFailed / Math.max(ciRuns, 1) >= 0.3) drivers.push(`CI failed ${ciFailed} of ${ciRuns} runs${failingWorkflow ? `, mostly ${failingWorkflow}` : ""}${ci.reruns ? `; ${ci.reruns} were re-runs` : ""}.`);
+  if (queueFailedChecks >= 1) drivers.push(`Removed from the merge queue ${queueFailedChecks} time${queueFailedChecks > 1 ? "s" : ""} by failing or timed-out checks.`);
+  else if (queueEntries >= 3) drivers.push(`Entered the merge queue ${queueEntries} times.`);
   if ((pr.codex_rounds ?? 0) >= 3) drivers.push(`${pr.codex_rounds} review rounds.`);
   if (lines >= 2000) drivers.push(`Large change: ${lines.toLocaleString("en-US")} lines.`);
   if (hoursOpen != null && hoursOpen >= 72) drivers.push(`Open for ${Math.round(hoursOpen / 24)} days.`);
@@ -79,7 +85,7 @@ export function explainChange(db: DatabaseSync, repo: string, number: number, pr
   return {
     number, title: pr.title ?? "", tier: pr.review_tier ?? null, priority: labels.find((l) => /^P[0-3]$/.test(l)) ?? null,
     area: labels.find((l) => l.startsWith("area:"))?.slice(5) ?? null, status: pr.merged_at ? "merged" : pr.closed_at ? "closed" : "open",
-    directUsd, coordinationUsd, tokens, sessions, lines, hoursOpen, reviewRounds: pr.codex_rounds ?? 0, queueEntries, ciRuns, drivers,
+    directUsd, coordinationUsd, tokens, sessions, lines, hoursOpen, reviewRounds: pr.codex_rounds ?? 0, queueEntries, ciRuns, ciFailed, queueFailedChecks, failingWorkflow, drivers,
   };
 }
 
@@ -89,7 +95,7 @@ export function explainMarkdown(e: Explanation): string {
   const total = e.directUsd + e.coordinationUsd;
   const t = e.tokens;
   return [`# #${e.number} · ${e.title}`, "",
-    `${e.status} · tier ${e.tier ?? "–"} · ${e.priority ?? "no priority"} · area ${e.area ?? "–"} · ${e.lines.toLocaleString("en-US")} lines · open ${e.hoursOpen == null ? "–" : Math.round(e.hoursOpen) + " h"} · ${e.reviewRounds} review rounds · ${e.queueEntries} queue entries · ${e.ciRuns} CI runs`, "",
+    `${e.status} · tier ${e.tier ?? "–"} · ${e.priority ?? "no priority"} · area ${e.area ?? "–"} · ${e.lines.toLocaleString("en-US")} lines · open ${e.hoursOpen == null ? "–" : Math.round(e.hoursOpen) + " h"} · ${e.reviewRounds} review rounds · ${e.queueEntries} queue entries · ${e.ciRuns} CI runs (${e.ciFailed} failed)`, "",
     `**${money(total)}** = direct ${money(e.directUsd)} + coordination ${money(e.coordinationUsd)}`, "",
     `By token type: input ${money(t.input)} · cache reads ${money(t.cacheRead)} · cache writes ${money(t.cacheWrite)} · output ${money(t.output)}`, "",
     "## Why", "", ...e.drivers.map((d) => `- ${d}`), "",
@@ -111,4 +117,17 @@ export function weeklyPercentiles(changes: ChangeDetail[]): WeekPercentiles[] {
     (g.get(w) ?? g.set(w, []).get(w)!).push(c.agent_usd);
   }
   return [...g.entries()].sort().map(([week, xs]) => ({ week, n: xs.length, p50: pq(xs, 0.5), p90: pq(xs, 0.9), p99: pq(xs, 0.99), max: Math.max(...xs), total: xs.reduce((a, x) => a + x, 0) }));
+}
+
+/** Share of completed CI runs that failed, by the week they started (for annotating trends). */
+export function weeklyCiFailure(db: DatabaseSync, repo: string, from: string, to: string): Map<string, { runs: number; failed: number; topWorkflow: string | null }> {
+  const out = new Map<string, { runs: number; failed: number; topWorkflow: string | null }>();
+  for (const r of db.prepare(`SELECT date(created_at, 'weekday 0', '-6 days') w, count(*) runs, sum(conclusion='failure') failed FROM ci_runs
+      WHERE repo=? AND status='completed' AND created_at >= ? AND created_at < ? GROUP BY 1`).all(repo, from, to) as any[]) out.set(r.w, { runs: r.runs, failed: r.failed, topWorkflow: null });
+  for (const r of db.prepare(`SELECT w, workflow FROM (SELECT date(created_at, 'weekday 0', '-6 days') w, workflow, count(*) n,
+      row_number() OVER (PARTITION BY date(created_at, 'weekday 0', '-6 days') ORDER BY count(*) DESC) rn
+      FROM ci_runs WHERE repo=? AND conclusion='failure' AND created_at >= ? AND created_at < ? GROUP BY 1, 2) WHERE rn = 1`).all(repo, from, to) as any[]) {
+    const x = out.get(r.w); if (x) x.topWorkflow = r.workflow;
+  }
+  return out;
 }

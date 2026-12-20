@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { outcomes, type Outcomes, sumOf } from "./outcomes.ts";
 import { changeDetails, dimension, type ChangeDetail, type Teams } from "./breakdown.ts";
-import { explainChange, weeklyPercentiles } from "./explain.ts";
+import { explainChange, weeklyPercentiles, weeklyCiFailure } from "./explain.ts";
 import { runChecks } from "./checks.ts";
 import type { FleetPeriod } from "./report.ts";
 
@@ -51,15 +51,16 @@ function weeklyChart(o: Outcomes): string {
   }).join("")}</svg>`;
 }
 
-function trendChart(rows: { week: string; n: number; p50: number; p90: number; p99: number }[]): string {
+function trendChart(rows: { week: string; n: number; p50: number; p90: number; p99: number }[], incidents: Map<string, string> = new Map()): string {
   if (rows.length < 2) return "";
-  const W = 900, H = 230, left = 60, right = 120, max = Math.max(...rows.map((r) => r.p99)) * 1.08;
-  const x = (i: number) => left + (i * (W - left - right)) / (rows.length - 1), y = (v: number) => H - (H - 20) * v / max;
+  const W = 900, H = 185, left = 60, right = 120, max = Math.max(...rows.map((r) => r.p99)) * 1.08;
+  const x = (i: number) => left + (i * (W - left - right)) / (rows.length - 1), y = (v: number) => H - (H - 44) * v / max;
   const line = (k: "p50" | "p90" | "p99", color: string, width: number) => `<polyline fill="none" stroke="${color}" stroke-width="${width}" points="${rows.map((r, i) => `${x(i)},${y(r[k])}`).join(" ")}"/>` +
     rows.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[k])}" r="3.5" fill="${color}"/>`).join("") +
     `<text x="${x(rows.length - 1) + 10}" y="${y(rows[rows.length - 1][k]) + 4}" class="val">${k.toUpperCase()} ${usd(rows[rows.length - 1][k], 2)}</text>`;
   const ticks = [0, max / 2, max].map((v) => `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" stroke="${LINE}"/><text x="${left - 8}" y="${y(v) + 4}" text-anchor="end" class="lbl">${Math.round(v)}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H + 40}" width="${W}" height="${H + 40}" role="img" aria-label="Cost per merged change by week: P50, P90 and P99">${ticks}
+  const bands = rows.map((r, i) => incidents.has(r.week) ? `<rect x="${x(i) - 26}" y="26" width="52" height="${H - 26}" fill="${VER}" opacity="0.08"/><text x="${x(i)}" y="16" text-anchor="middle" class="lbl" style="fill:${VER}">${esc(incidents.get(r.week)!)}</text>` : "").join("");
+  return `<svg viewBox="0 0 ${W} ${H + 40}" width="${W}" height="${H + 40}" role="img" aria-label="Cost per merged change by week: P50, P90 and P99">${bands}${ticks}
     ${line("p99", INK3, 1.5)}${line("p90", INK2, 2)}${line("p50", VER, 2.5)}
     ${rows.map((r, i) => `<text x="${x(i)}" y="${H + 20}" text-anchor="middle" class="lbl">${short(r.week)}</text><text x="${x(i)}" y="${H + 35}" text-anchor="middle" class="lbl">${n0(r.n)} merged</text>`).join("")}</svg>`;
 }
@@ -168,9 +169,16 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     <div class="row">${dims.slice(0, 3).map((d) => `<div class="col">${dimTable(changes, d, o.teams ?? {})}</div>`).join("")}</div>`);
 
   const trend = weeklyPercentiles(changes);
-  if (trend.length >= 2) page("Over time", "Cost per merged change, week by week", `<p class="lead">Percentiles of agent cost per merged change, by the week it merged: P50 is the typical change, P90 and P99 the expensive tail. Averages hide the tail, so they are not shown.</p>
-    ${trendChart(trend)}
-    ${table(["Week", "Merged", "P50", "P90", "P99", "Max"], trend.map((w) => [short(w.week), n0(w.n), usd(w.p50, 2), usd(w.p90, 2), usd(w.p99, 2), usd(w.max, 2)]), [1, 2, 3, 4, 5])}`);
+  // CI incidents: weeks where the failed-run share is at least twice the typical week and >= 20%.
+  const ciWeeks = weeklyCiFailure(db, repo, o.from, o.to);
+  const rates = [...ciWeeks.values()].map((v) => v.failed / Math.max(v.runs, 1)).sort((a, b) => a - b);
+  const typical = rates.length ? rates[rates.length >> 1] : 0;
+  const incidents = new Map<string, string>();
+  for (const [w, v] of ciWeeks) { const rate = v.failed / Math.max(v.runs, 1); if (rate >= 0.2 && rate >= 2 * typical) incidents.set(w, `CI: ${Math.round(rate * 100)}% failed${v.topWorkflow ? " (" + v.topWorkflow + ")" : ""}`); }
+  if (trend.length >= 2) page("Over time", "Cost per merged change, week by week", `<p class="lead">Percentiles of agent cost per merged change, by the week it merged: P50 is the typical change, P90 and P99 the expensive tail; averages hide the tail, so they are not shown.${incidents.size ? " Shaded weeks had a CI incident (at least twice the usual share of failed runs): changes caught in it wait, re-enter the queue and need extra agent sessions, so the tail rises that week and the next." : ""}</p>
+    ${trendChart(trend, incidents)}
+    <div class="compact">${table(["Week", "Merged", "P50", "P90", "P99", "Max", "CI runs failed"], trend.map((w) => { const c = ciWeeks.get(w.week); return [short(w.week), n0(w.n), usd(w.p50, 2), usd(w.p90, 2), usd(w.p99, 2), usd(w.max, 2), c ? pct(c.failed, c.runs) : "–"]; }), [1, 2, 3, 4, 5, 6])}</div>
+`);
 
   if (changes.length) {
     const top = [...changes].filter((c) => c.status !== "discarded").sort((a, b) => b.agent_usd - a.agent_usd).slice(0, 8);
@@ -221,7 +229,7 @@ p{font-size:10.5pt;line-height:1.6;color:${SEC}}.lead{max-width:160mm;margin-bot
 .k,.kpi .k{font-size:9.5pt;color:${SEC}}.kpi .v{font-family:Ship;font-size:21pt;margin-top:1mm}.kpi .n{font-size:8.5pt;color:${SEC};margin-top:1mm}
 .big{font-family:Ship;font-size:54pt;line-height:1;margin:3mm 0}
 table{border-collapse:collapse;font-size:9.5pt;width:100%}th{font-family:Mid;font-weight:400;text-align:left;color:${SEC};border-bottom:1px solid ${LINE};padding:2mm 2mm 2mm 0}
-td{padding:1.6mm 2mm 1.6mm 0;border-bottom:1px solid #ECEBE4;vertical-align:top}table.out td{font-size:9pt}td.r,th.r{white-space:nowrap}.r{text-align:right}
+td{padding:1.6mm 2mm 1.6mm 0;border-bottom:1px solid #ECEBE4;vertical-align:top}table.out td{font-size:9pt}.compact td,.compact th{font-size:8.5pt;padding-top:1mm;padding-bottom:1mm}td.r,th.r{white-space:nowrap}.r{text-align:right}
 .find{border-left:3px solid ${VER};padding-left:4mm;margin-bottom:5mm;font-size:10pt;line-height:1.55;color:${SEC}}.find b{font-family:Mid;font-weight:400;display:block;font-size:11pt;margin-bottom:1mm;color:${INK}}
 .legend{display:flex;gap:7mm;font-size:9.5pt;color:${SEC};margin:2mm 0 5mm}.legend i{display:inline-block;width:3mm;height:3mm;margin-right:2mm}
 .cover h1{font-size:44pt;margin-top:24mm}.logo svg{height:15mm;width:auto}
