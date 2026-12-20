@@ -67,7 +67,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "ci_cost", title: "CI time and cost",
-    description: "CI time and money for a period: runs, wall-clock hours, runner hours, CPU hours (runner minutes x class vCPUs), GitHub-hosted dollars (per-minute list price, rounded up per job), self-hosted dollars (fixed fleet cost spread over CPU minutes), failed and cancelled cost, idle capacity — by week, runner class and workflow.",
+    description: "CI time and money for a period: runs, wall-clock hours, runner hours, CPU hours (runner minutes x class vCPUs), GitHub-hosted dollars (per-minute list price, rounded up per job), third-party provider dollars (Blacksmith, Depot, Namespace, Ubicloud, WarpBuild, RunsOn; per vCPU-minute), self-hosted dollars (fixed fleet cost spread over CPU minutes), failed and cancelled cost, idle capacity — by week, runner class and workflow.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => { const { from, to } = span(a); const m = ciCost(c.db, repoOf(a, c), from, to, { periods: c.fleet, classes: c.classes });
       return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
