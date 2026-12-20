@@ -3,7 +3,7 @@
 // Flat bars from zero, no landscape art. Every section is skipped when its data is missing.
 // Print it to PDF from a browser, or with `--pdf` when Chrome/Chromium/Edge is installed.
 import type { DatabaseSync } from "node:sqlite";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { outcomes, type Outcomes, sumOf } from "./outcomes.ts";
 import { changeDetails, dimension, type ChangeDetail, type Teams } from "./breakdown.ts";
@@ -290,5 +290,10 @@ const BROWSERS = [process.env.CHROME_PATH, "/Applications/Google Chrome.app/Cont
 export function printPdf(htmlPath: string, pdfPath: string): void {
   const bin = BROWSERS.find((b) => b && existsSync(b));
   if (!bin) throw new Error(`usage: no Chrome, Chromium or Edge found for --pdf (set CHROME_PATH). Open ${htmlPath} in a browser and print it to PDF instead.`);
-  execFileSync(bin, ["--headless", "--disable-gpu", "--no-pdf-header-footer", `--print-to-pdf=${pdfPath}`, "file://" + htmlPath], { stdio: "ignore" });
+  const t0 = Date.now();
+  try { execFileSync(bin, ["--headless", "--disable-gpu", "--no-pdf-header-footer", `--print-to-pdf=${pdfPath}`, "file://" + htmlPath], { stdio: "ignore" }); }
+  catch (e) {
+    // Some Chromium builds exit non-zero from their teardown watchdog after writing the PDF.
+    if (!(existsSync(pdfPath) && statSync(pdfPath).mtimeMs >= t0 - 1000 && statSync(pdfPath).size > 0)) throw e;
+  }
 }

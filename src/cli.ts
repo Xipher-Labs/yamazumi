@@ -145,7 +145,7 @@ if (!cmd) {
 function serveDashboard(db: DatabaseSync, repo: string) {
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
   const port = Number(values.port) === 8787 ? 8788 : Number(values.port);
-  const view = (from: string, to: string) => htmlReport(db, repo, { from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") });
+  const view = (from: string, to: string) => htmlReport(db, repo, { from, to, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(","), months: Number(values.months) });
   const pdf = (html: string) => {
     const dir = mkdtempSync(join(tmpdir(), "yamazumi-")), h = join(dir, "report.html"), p = join(dir, "report.pdf");
     writeFileSync(h, html); printPdf(h, p);
@@ -332,7 +332,7 @@ if (cmd === "attribute" || cmd === "report") {
     const fleet = (ciCfg.periods ?? []);
     const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
     const htmlPath = resolve(values.html ?? values.pdf!.replace(/\.pdf$/i, "") + ".html");
-    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") }));
+    writeFileSync(htmlPath, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(","), months: Number(values.months) }));
     console.error(`[report] ${htmlPath}`);
     if (values.pdf) { printPdf(htmlPath, resolve(values.pdf)); console.error(`[report] ${resolve(values.pdf)}`); }
   } else {
@@ -364,7 +364,7 @@ if (cmd === "export:dataroom") {
   if (!values.out) throw new Error("usage: yamazumi export:dataroom --repo owner/name --out <dir> [--from --to --title]");
   const fleet = (ciCfg.periods ?? []);
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") });
+  const r = exportDataroom(db, repo, { out: resolve(values.out), from: values.from!, to: values.to!, prices: values.prices!, fleet, classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(","), months: Number(values.months) });
   console.error(`[dataroom] ${r.files.length} files in ${r.out}: ${r.files.join(", ")}`);
 }
 if (cmd === "queue") {
@@ -405,7 +405,7 @@ if (up) {
   const findings = runChecks(db, repo, values.prices!);
   const out = resolve(values.html ?? "yamazumi-report.html");
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
-  writeFileSync(out, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(",") }));
+  writeFileSync(out, htmlReport(db, repo, { from: values.from!, to: values.to!, prices: values.prices!, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, teams, title: values.title, dimensions: values.by!.split(","), months: Number(values.months) }));
   const o = outcomes(db, repo, values.prices!, values.from!, values.to!);
   const merged = sumOf(o, ":merged");
   const top = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes })
