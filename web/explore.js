@@ -67,7 +67,29 @@
     const ps = periods(), find = (k, d) => ps.find((p) => id(p) === k) ?? d;
     const a = find(S.a, D.months.at(-2) ?? ps[0]), b = find(S.b, D.months.at(-1));
     for (const [sel, cur] of [["#a", a], ["#b", b]]) $(sel).innerHTML = D.months.map((m) => `<optgroup label="${monthName(m)}">${[m, ...m.weeks].map((p) => `<option value="${id(p)}"${id(p) === id(cur) ? " selected" : ""}>${p.weeks ? monthName(p) : span(p)}</option>`).join("")}</optgroup>`).join("");
+    shift(a, b);
     $("#cmp").innerHTML = `<table><thead><tr><th>Metric</th><th class="r">${name(a)}</th><th class="r">${name(b)}</th><th class="r">Change</th></tr></thead><tbody>${D.metrics.map((m) => { const d = delta(m, b.values[m.key], a.values[m.key]); return `<tr><td>${esc(m.label)}</td><td class="r">${fmt(m.unit, a.values[m.key])}</td><td class="r">${fmt(m.unit, b.values[m.key])}</td><td class="r${d?.worse ? " flag" : ""}">${d ? d.text : "–"}</td></tr>`; }).join("")}</tbody></table>`;
+  }
+
+  const wide = () => (innerWidth < 640 ? 360 : 1180);
+  function shift(a, b) {
+    const rows = D.metrics.map((m) => ({ label: m.label, was: a.values[m.key], now: b.values[m.key], better: m.better, wasText: fmt(m.unit, a.values[m.key]), nowText: fmt(m.unit, b.values[m.key]) })).filter((x) => x.was && x.now);
+    $("#shift").innerHTML = shiftSvg(rows, { w: wide(), was: name(a), now: name(b) }) || "<p>These two periods have no measures in common.</p>";
+  }
+  function output() {
+    const w = D.months.flatMap((m) => m.weeks).filter((x) => x.values.mergedPerDay && x.values.perMergedUsd != null && (x.coverage ?? 0) >= .6 && x.days >= 3);
+    $("#path").innerHTML = pathSvg(w.map((x) => ({ label: date(x.from), x: x.values.mergedPerDay, y: x.values.perMergedUsd, partial: x.partial || x.days < 7 })), { w: wide(), h: innerWidth < 640 ? 300 : 440, x: "merged per day", y: "Agent spend per merged change" }) || "<p>Not enough weeks with agent data yet.</p>";
+    const days = {}; for (const c of D.changes) if (c.status === "merged") days[c.date.slice(0, 10)] = (days[c.date.slice(0, 10)] ?? 0) + 1;
+    const best = Object.entries(days).sort((x, y) => y[1] - x[1])[0];
+    $("#callead").textContent = best ? `One square per day; darker means more merged. The busiest was ${date(best[0])}, with ${best[1]}. Select a day to see its week below.` : "Nothing merged yet.";
+    $("#cal").innerHTML = calendarSvg(days, D.months[0].from, D.months.at(-1).to, { w: innerWidth < 640 ? 360 : 760, cell: 46, unit: "merged" });
+    $("#cal").querySelectorAll(".day").forEach((r) => { const d = r.dataset.day; r.addEventListener("pointermove", (e) => show(e, `${date(d)}: ${days[d] ?? 0} merged`)); r.addEventListener("pointerleave", hide); r.addEventListener("click", () => { const p = D.months.flatMap((m) => m.weeks).find((x) => d >= x.from && d < x.to); if (p) { S.pick = p.from; keep(); changes(); $("#changes").scrollIntoView(); } }); });
+  }
+  function flow() {
+    $("#flow").hidden = !D.flows.length; if (!D.flows.length) return;
+    const sel = $("#flowm"), cur = D.flows.find((f) => f.from === sel.value) ?? D.flows.at(-1);
+    sel.innerHTML = D.flows.map((f) => `<option value="${f.from}"${f === cur ? " selected" : ""}>${date(f.from, { month: "long", day: undefined, year: "numeric" })}</option>`).join("");
+    $("#flowsvg").innerHTML = flowSvg(cur.flows, D.colors, { w: wide(), h: 340 });
   }
 
   const scale = (m) => (m.unit === "pct" ? 100 : 1);
@@ -98,6 +120,9 @@
     const n = (v) => Math.round(v).toLocaleString("en-US"), k = $("#svsize").value, month = 365 / 12 / s.days, $$ = (v) => "$" + n(v);
     $("#svlead").textContent = `${span(s)}: ${n(s.minutes)} runner minutes in ${n(s.jobs)} jobs, on one server of ${s.vcpus} vCPUs that costs ${$$(s.usdMonth)} a month.`;
     $("#svsum").textContent = `Our server cost ${$$(s.ownUsd)} in this period. GitHub would have charged ${$$(s[k])}, ${(s[k] / s.ownUsd).toFixed(0)} times as much: ${$$((s[k] - s.ownUsd) * month)} saved per month at this pace.`;
+    $("#svblocks").innerHTML = blocksSvg([{ label: "Our server", v: s.ownUsd, note: $$(s.ownUsd) }, { label: "GitHub", v: s[k], note: `${$$(s[k])}, ${(s[k] / s.ownUsd).toFixed(0)}× as much` }], { w: wide() });
+    $("#svgap").innerHTML = gapSvg(s.byDay.map((t) => ({ d: t.d, low: t.own, high: t[k] })), { w: wide(), h: 250, low: "our server", high: "GitHub" });
+    $("#svrange").innerHTML = rangeSvg([{ name: "", rows: s.classes.map((c) => ({ label: c.key, note: `${c.vcpus} vCPU`, a: c.usdPerMinEffective * 1000, b: c.githubUsdPerMin * 1000 })) }], { w: wide() });
     $("#svrows").innerHTML = s.classes.map((c) => `<tr><td>${esc(c.key)}</td><td class="r">${c.runners}</td><td class="r">${c.vcpus} / ${c.memGb ?? "?"} GB</td><td class="r">${(100 * c.share).toFixed(1)}%</td><td class="r">${n(c.minutes)}</td><td class="r">${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min</td><td class="r">$${c.usdPerMinFull.toFixed(5)}</td><td class="r">$${c.usdPerMinEffective.toFixed(5)}</td><td class="r">$${c.githubUsdPerMin.toFixed(3)}</td></tr>`).join("");
     $("#svnote").textContent = `An estimate, not a bill. Jobs come from ${n(s.sampledRuns)} sampled runs (±${$$(s.margin)} on the size jobs ask for, 95%), priced at GitHub's list price with each job rounded up to a whole minute, and assumed to take as long there. Server administration is not included; GitHub's included usage is not deducted.${s.unsampledDays.length ? ` No job detail for ${s.unsampledDays.map((d) => date(d)).join(", ")}: estimated from the rest of the week.` : ""}`;
   }
@@ -150,7 +175,7 @@
     const f = D.months[0], l = D.months.at(-1);
     $("#title").textContent = D.title; $("#range").textContent = `${date(f.from, { year: "numeric" })} to ${date(lastDay(l), { year: "numeric" })}. Costs are API list prices, not a subscription bill.${D.demo ? " Synthetic demo data." : ""}`;
     $("#metric").innerHTML = D.metrics.map((m) => `<option value="${m.key}">${esc(m.label)}</option>`).join("");
-    cards(); big(); compare(); savings(); rulesTable(); changes();
+    cards(); big(); compare(); output(); flow(); savings(); rulesTable(); changes();
   }
   $("#metric").addEventListener("change", (e) => { S.metric = e.target.value; keep(); big(); });
   $("#a").addEventListener("change", (e) => { S.a = e.target.value; keep(); compare(); });
@@ -159,10 +184,11 @@
   $("#q").addEventListener("input", (e) => { S.q = e.target.value; keep(); changes(); });
   $("#clear").addEventListener("click", () => { for (const k of ["pick", "q", "tier", "area", "executor", "status"]) S[k] = ""; keep(); changes(); });
   document.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => { S.sort = b.dataset.sort; keep(); changes(); }));
+  $("#flowm").addEventListener("change", flow);
   $("#svsize").addEventListener("change", savings);
   $("#save").addEventListener("click", saveRules);
   $("#reset").addEventListener("click", () => { rules = { ...D.rules }; try { localStorage.removeItem(store); } catch { /* storage blocked */ } rulesTable(); cards(); big(); });
-  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { big(); changes(); }, 150); });
+  let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { big(); compare(); output(); flow(); savings(); changes(); }, 150); });
   addEventListener("scroll", hide, { passive: true });
   draw();
 

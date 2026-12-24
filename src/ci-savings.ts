@@ -35,6 +35,7 @@ export type SavingsClass = {
 export type Savings = {
   host: string; from: string; to: string; days: number; vcpus: number; usdMonth: number; ownUsd: number; minutes: number; jobs: number; sampledRuns: number;
   used: number; classes: SavingsClass[]; floor: number; requested: number; sameSize: number; margin: number; excludedMinutes: number; unsampledDays: string[];
+  byDay: { d: string; own: number; floor: number; requested: number; sameSize: number }[]; // jobs by the day their run started
 };
 
 /** Average and median of [value, weight] pairs. */
@@ -59,6 +60,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   const fullVcpuMin = perDay / (h.vcpus! * 1440);
   const m = new Map<string, SavingsClass & { names: Set<string>; cpu: number; mins: [number, number][] }>();
   const perRun = new Map<string, Map<number, number>>(); // workflow|week -> run -> requested-size dollars
+  const daily = new Map(Array.from({ length: days }, (_, i) => { const d = new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10); return [d, { d, own: perDay, floor: 0, requested: 0, sameSize: 0 }]; }));
   let cpu = 0, floor = 0, requested = 0, sameSize = 0, excludedMinutes = 0;
   for (const j of jobs) {
     const labels: string[] = JSON.parse(j.labels ?? "[]"), c = classOf(labels, j.runner_name, 0), v = c.vcpus ?? 1, w = scaleOf(j.workflow, j.d), billed = Math.ceil(j.m), gh = githubSize(v);
@@ -68,6 +70,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
     e.mins.push([j.m, w]);
     const ask = cfg.requests?.find((r) => labels.some((l) => l.includes(r.match)))?.vcpus ?? v, usd = billed * githubSize(Math.min(ask, v)).usd;
     e.githubUsd += billed * gh.usd * w; sameSize += billed * gh.usd * w; requested += usd * w; floor += billed * GITHUB_LINUX[1].usd * w;
+    const t = daily.get(j.d)!; t.sameSize += billed * gh.usd * w; t.requested += usd * w; t.floor += billed * GITHUB_LINUX[1].usd * w;
     const k = j.workflow + "|" + weekOf(j.d), g = perRun.get(k) ?? perRun.set(k, new Map()).get(k)!;
     g.set(j.run_id, (g.get(j.run_id) ?? 0) + usd * w);
   }
@@ -86,7 +89,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   for (const r of sampled) byDay.set(r.d, (byDay.get(r.d) ?? 0) + r.n);
   return {
     host: h.match, from, to, days, vcpus: h.vcpus!, usdMonth: h.usd_month!, ownUsd, minutes: classes.reduce((a, c) => a + c.minutes, 0), jobs: classes.reduce((a, c) => a + c.jobs, 0),
-    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, floor, requested, sameSize, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(),
+    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, floor, requested, sameSize, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
   };
 }
 

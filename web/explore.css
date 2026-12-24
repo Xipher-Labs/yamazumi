@@ -9,13 +9,14 @@ h2{font:400 27px/1.2 Ship,serif;margin:64px 0 6px}p{color:var(--soft);max-width:
 button,select,input{font:inherit;color:inherit}button,select,input[type=search],input[type=number]{min-height:40px;border:1px solid var(--line);background:transparent;border-radius:2px;padding:6px 12px}
 button{cursor:pointer}button:hover{border-color:var(--ink)}button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}
 :focus-visible{outline:2px solid var(--red);outline-offset:2px}
-.lbl{font:12px Plus,sans-serif;fill:var(--soft)}.val{font-family:Mid,sans-serif;fill:var(--ink)}svg{display:block;max-width:100%;height:auto}
+.lbl{font:12px Plus,sans-serif;fill:var(--soft)}.val{font:13px Mid,sans-serif;fill:var(--ink)}svg{display:block;max-width:100%;height:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:34px 40px;margin-top:24px}
 .card{border-top:1px solid var(--line);padding-top:12px;min-width:0}.card h3,#bigtitle{font:400 16px/1.4 Mid,sans-serif;font-weight:400}
 .card h3 button{border:0;padding:0;min-height:0;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}.card h3 button:hover{text-decoration-color:var(--ink)}
 .card .d{font-size:14px;color:var(--soft);min-height:22px}.card .d b,.flag{font-family:Mid;font-weight:400;color:var(--redtext)}
 .controls{display:flex;gap:10px 14px;flex-wrap:wrap;align-items:center;margin:20px 0}.controls label{font-size:14px;color:var(--soft);display:flex;align-items:center;gap:8px}
 .legend{display:flex;gap:8px 22px;flex-wrap:wrap;font-size:14px;color:var(--soft);margin-top:14px}.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:7px;vertical-align:-1px}
+.chart{margin-top:22px}h3{font:400 17px/1.4 Mid,sans-serif;margin:34px 0 0}.day{cursor:pointer}
 .hit{cursor:pointer}.month .hit:hover{fill:rgba(21,27,70,.07)}#scatter circle{cursor:pointer}
 table{width:100%;border-collapse:collapse;font-size:15px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{font-weight:400;color:var(--soft)}th button{border:0;padding:0;min-height:0}
 .r{text-align:right;white-space:nowrap}.scroll{overflow-x:auto}

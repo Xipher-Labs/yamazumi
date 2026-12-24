@@ -1,6 +1,7 @@
 // Months with their weeks inside, for the PDF report and the interactive one. Weeks are ISO weeks
 // (Monday to Sunday) cut at month borders, so the weeks of a month add up to that month.
 import type { DatabaseSync } from "node:sqlite";
+import type { PathPoint, ShiftRow } from "./charts.ts";
 import { changeDetails, type ChangeDetail } from "./breakdown.ts";
 import { monthsBack, periodRows, type MonthRow, type Period } from "./months.ts";
 import type { FleetPeriod } from "./report.ts";
@@ -65,6 +66,18 @@ export function timelineRows(db: DatabaseSync, repo: string, prices: string, o: 
 }
 
 export const timeline = (...a: Parameters<typeof timelineRows>): TimelineMonth[] => timelineRows(...a).months;
+
+/** Weeks with agent data as points of output against cost. */
+export function weekPath(months: TimelineMonth[]): PathPoint[] {
+  return months.flatMap((m) => m.weeks).filter((w) => w.values.mergedPerDay && w.values.perMergedUsd != null && (w.coverage ?? 0) >= 0.6 && w.days >= 3)
+    .map((w) => ({ label: new Date(w.from + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), x: w.values.mergedPerDay!, y: w.values.perMergedUsd!, partial: w.partial || w.days < 7 }));
+}
+
+/** Every rate of two periods, ready for the "what changed" chart. */
+export function shiftRows(was: TimelinePoint, now: TimelinePoint): ShiftRow[] {
+  const text = (u: string, v: number) => (u === "usd" ? "$" + v.toFixed(v < 100 ? 2 : 0) : u === "pct" ? (100 * v).toFixed(0) + "%" : u === "min" ? Math.round(v) + " min" : u === "h" ? (v < 48 ? v.toFixed(1) + " h" : (v / 24).toFixed(1) + " d") : v.toFixed(1));
+  return TIMELINE_METRICS.flatMap((m) => { const a = was.values[m.key], b = now.values[m.key]; return a && b ? [{ label: m.label, was: a, now: b, better: m.better, wasText: text(m.unit, a), nowText: text(m.unit, b) }] : []; });
+}
 
 /** One metric: each month is a wide band with its own value, its weeks are the bars inside. Bars
  *  that break `rule` are vermilion. Self-contained on purpose: the interactive report ships this

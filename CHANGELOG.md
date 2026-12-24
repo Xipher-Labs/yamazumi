@@ -5,6 +5,11 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- New charts in the PDF and the interactive report: what changed between two periods, output
+  against cost week by week, a calendar of merges, the flow of agent spend, CI savings as
+  countable blocks and added up by day, and price per thousand minutes. They replace most tables.
+- **Metric change:** the PDF's runner time by outcome is scaled per workflow and week, like the
+  rest of CI, instead of with one factor for the whole period, which overstated it.
 - `ci-savings`: what a self-hosted CI server costs per minute of each runner class, and what
   GitHub-hosted runners would have charged for the same jobs, in three sizes. Also a "CI savings"
   report page, a section of the interactive report and the `ci_savings` MCP tool. Declare the

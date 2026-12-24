@@ -11,11 +11,12 @@ import { explainChange, weeklyPercentiles, weeklyCiFailure } from "./explain.ts"
 import { runChecks } from "./checks.ts";
 import { queueHealth } from "./queue.ts";
 import type { FleetPeriod } from "./report.ts";
-import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import { ciCost, sampleScale, type RunnerClass } from "./ci-cost.ts";
 import { ciSavings, type SavingsConfig } from "./ci-savings.ts";
+import { blocksSvg, calendarSvg, flowSvg, gapSvg, pathSvg, rangeSvg, shiftSvg, waffleSvg, type Flow, type ShiftRow } from "./charts.ts";
 import { ciCapacity, type HostSpec } from "./ci-capacity.ts";
 import { monthTable } from "./months.ts";
-import { panelSvg, timelineRows, TIMELINE_METRICS } from "./timeline.ts";
+import { panelSvg, shiftRows, timelineRows, TIMELINE_METRICS, weekPath, type TimelineMonth } from "./timeline.ts";
 
 const ASSETS = new URL("../web/assets/", import.meta.url).pathname;
 const INK = "#151B46", VER = "#ED4824", SEC = "#535974", IVORY = "#FAF9F4", LINE = "#D9D8D0", INK2 = "#5A6090", INK3 = "#A9ACC6";
@@ -65,7 +66,7 @@ function costSpread(xs: number[], W = 970, H = 178): string {
 function weeklyChart(o: Outcomes, coverage: Map<string, number> = new Map()): string {
   const weeks = Object.keys(o.weekly).sort();
   if (!weeks.length) return "";
-  const W = 900, H = 240, left = 30, bw = Math.min(90, (W - left) / weeks.length - 30), gap = (W - left - weeks.length * bw) / weeks.length;
+  const W = 960, H = 340, left = 30, bw = Math.min(90, (W - left) / weeks.length - 30), gap = (W - left - weeks.length * bw) / weeks.length;
   const tot = (w: string) => Object.values(o.weekly[w]).reduce((a, v) => a + (v ?? 0), 0);
   const notMerged = (w: string) => Object.entries(o.weekly[w]).filter(([k]) => !k.endsWith(":merged")).reduce((a, [, v]) => a + (v ?? 0), 0);
   const max = Math.max(...weeks.map(tot)), sy = (v: number) => ((H - 60) * v) / max;
@@ -81,34 +82,47 @@ function weeklyChart(o: Outcomes, coverage: Map<string, number> = new Map()): st
 
 function trendChart(rows: { week: string; n: number; p50: number; p90: number; p99: number }[], incidents: Map<string, string> = new Map()): string {
   if (rows.length < 2) return "";
-  const W = 900, H = 160, left = 60, right = 120, max = Math.max(...rows.map((r) => r.p99)) * 1.08;
+  const W = 960, H = 330, left = 60, right = 120, max = Math.max(...rows.map((r) => r.p99)) * 1.08;
   const x = (i: number) => left + (i * (W - left - right)) / (rows.length - 1), y = (v: number) => H - (H - 44) * v / max;
   // End-of-line labels stay at least 14 px apart, from the lowest line up.
   const last = rows[rows.length - 1], y50 = y(last.p50) + 4, y90 = Math.min(y(last.p90) + 4, y50 - 14);
   const labelY = { p50: y50, p90: y90, p99: Math.min(y(last.p99) + 4, y90 - 14) };
   const line = (k: "p50" | "p90" | "p99", color: string, width: number) => `<polyline fill="none" stroke="${color}" stroke-width="${width}" points="${rows.map((r, i) => `${x(i)},${y(r[k])}`).join(" ")}"/>` +
-    rows.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[k])}" r="3.5" fill="${color}"/>`).join("") +
+    rows.map((r, i) => `<circle cx="${x(i)}" cy="${y(r[k])}" r="3.5" fill="${color}"/>${k === "p99" ? "" : `<text x="${x(i)}" y="${y(r[k]) + (k === "p50" ? 17 : -9)}" text-anchor="middle" class="lbl" stroke="${IVORY}" stroke-width="3" paint-order="stroke">${Math.round(r[k])}</text>`}`).join("") +
     `<text x="${x(rows.length - 1) + 10}" y="${labelY[k]}" class="val">${k.toUpperCase()} ${usd(rows[rows.length - 1][k], 2)}</text>`;
   const ticks = [0, max / 2, max].map((v) => `<line x1="${left}" x2="${W - right}" y1="${y(v)}" y2="${y(v)}" stroke="${LINE}"/><text x="${left - 8}" y="${y(v) + 4}" text-anchor="end" class="lbl">${Math.round(v)}</text>`).join("");
   const half = Math.min(26, (W - left - right) / (rows.length - 1) / 2);
   // One label per run of consecutive incident weeks, so labels never overlap.
   const bands = rows.map((r, i) => incidents.has(r.week) ? `<rect x="${x(i) - half}" y="26" width="${2 * half}" height="${H - 26}" fill="${VER}" opacity="0.08"/>${i && incidents.has(rows[i - 1].week) ? "" : (() => { const t = rows.length > 8 ? "CI incident" : incidents.get(r.week)!, w = t.length * 6.2, edge = x(i) - w / 2 < 0 ? "start" : x(i) + w / 2 > W ? "end" : "middle";
           return `<text x="${edge === "start" ? x(i) - half : edge === "end" ? x(i) + half : x(i)}" y="16" text-anchor="${edge}" class="lbl" style="fill:${VER}">${esc(t)}</text>`; })()}` : "").join("");
-  return `<svg viewBox="0 0 ${W} ${H + 40}" width="${W}" height="${H + 40}" role="img" aria-label="Cost per merged change by week: P50, P90 and P99">${bands}${ticks}
+  return `<svg viewBox="0 0 ${W} ${H + 52}" width="${W}" height="${H + 52}" role="img" aria-label="Cost per merged change by week: P50, P90 and P99">${bands}${ticks}
     ${line("p99", INK3, 1.5)}${line("p90", INK2, 2)}${line("p50", VER, 2.5)}
-    ${rows.map((r, i) => `<text x="${x(i)}" y="${H + 20}" text-anchor="middle" class="lbl">${short(r.week)}</text>${rows.length > 8 ? "" : `<text x="${x(i)}" y="${H + 35}" text-anchor="middle" class="lbl">${n0(r.n)} merged</text>`}`).join("")}</svg>`;
+    ${rows.map((r, i) => `<text x="${x(i)}" y="${H + 32}" text-anchor="middle" class="lbl">${short(r.week)}</text>${rows.length > 8 ? "" : `<text x="${x(i)}" y="${H + 47}" text-anchor="middle" class="lbl">${n0(r.n)} merged</text>`}`).join("")}</svg>`;
 }
 
 function table(head: string[], rows: (string | number)[][], right: number[] = []): string {
   return `<table><tr>${head.map((h, i) => `<th${right.includes(i) ? ' class="r"' : ""}>${esc(h)}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c, i) => `<td${right.includes(i) ? ' class="r"' : ""}>${esc(c)}</td>`).join("")}</tr>`).join("")}</table>`;
 }
 
-function dimTable(changes: ChangeDetail[], by: string, teams: Teams): string {
+export const FLOW_COLORS: Record<string, string> = { Merged: INK, "Still open": INK2, "Closed or reverted": VER, "No pull request": INK3 };
+/** Agent spend from what it paid for to how it ended. */
+export function spendFlows(o: Outcomes): Flow[] {
+  const b = o.buckets, out: Flow[] = [];
+  for (const [k, from] of [["direct", "Direct work"], ["coord", "Coordination"]] as const) {
+    const v = (x: string) => (b as Record<string, number | undefined>)[`${k}:${x}`] ?? 0;
+    out.push({ from, to: "Merged", v: v("merged") }, { from, to: "Still open", v: v("open") }, { from, to: "Closed or reverted", v: v("closed") + v("reverted") });
+  }
+  out.push({ from: "Direct work", to: "No pull request", v: sumOf(o, "unattr:") }, { from: "Coordination", to: "No pull request", v: b["coord:unallocated"] ?? 0 });
+  return out;
+}
+
+/** Median and P90 per value of a dimension, for a range chart. */
+function dimRows(changes: ChangeDetail[], by: string, teams: Teams) {
   const key = dimension(by, teams), g = new Map<string, ChangeDetail[]>();
   for (const c of changes) (g.get(key(c)) ?? g.set(key(c), []).get(key(c))!).push(c);
   const rows = [...g.entries()].sort((a, b) => b[1].length - a[1].length).slice(0, 7);
-  const m = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return table([by[0].toUpperCase() + by.slice(1), "Changes", "Median USD", "P90 USD"], rows.map(([k, cs]) => [k, n0(cs.length), m(q(cs.map((c) => c.agent_usd), 0.5)), m(q(cs.map((c) => c.agent_usd), 0.9))]), [1, 2, 3]);
+  const costs = (cs: ChangeDetail[]) => cs.map((c) => c.agent_usd).filter((v) => v > 0);
+  return { name: by[0].toUpperCase() + by.slice(1).replace(/:$/, ""), rows: rows.filter(([, cs]) => costs(cs).length >= 5).slice(0, 4).map(([k, cs]) => ({ label: k, note: `${n0(cs.length)} changes`, a: q(costs(cs), 0.5), b: q(costs(cs), 0.9) })) };
 }
 
 export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; hosts?: HostSpec[]; savings?: SavingsConfig; teams?: Teams; title?: string; dimensions?: string[]; months?: number };
@@ -138,11 +152,12 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
   const sampled = (db.prepare("SELECT count(*) n FROM ci_runs WHERE repo=? AND created_at>=? AND created_at<? AND jobs_sampled=1").get(repo, o.from, o.to) as any).n as number;
   const scale = sampled ? runs / sampled : 0;
   const prState = new Map((db.prepare("SELECT number, merged_at IS NOT NULL m FROM prs WHERE repo=?").all(repo) as any[]).map((p) => [p.number, p.m]));
-  const ciB: Record<string, number> = {};
-  for (const r of db.prepare(`SELECT r.pr_number n, r.conclusion c, sum(max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 24)) h
-      FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at>=? AND r.created_at<? GROUP BY 1, 2`).all(repo, o.from, o.to) as any[]) {
+  const ciB: Record<string, number> = {}, { scaleOf } = sampleScale(db, repo, o.from, o.to);
+  for (const r of db.prepare(`SELECT r.pr_number n, r.conclusion c, r.workflow w, substr(r.created_at, 1, 10) d, sum(max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 24)) h
+      FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at>=? AND r.created_at<? AND r.status='completed'
+        AND NOT (j.hosted = 0 AND coalesce(j.runner_name, '') = '') GROUP BY 1, 2, 3, 4`).all(repo, o.from, o.to) as any[]) {
     const k = r.c === "cancelled" ? "Cancelled runs" : r.c === "failure" ? "Failed runs" : r.n == null ? "Succeeded, no PR" : prState.get(r.n) ? "Succeeded, PR merged" : "Succeeded, PR not merged";
-    ciB[k] = (ciB[k] ?? 0) + r.h * scale;
+    ciB[k] = (ciB[k] ?? 0) + (r.h ?? 0) * scaleOf(r.w, r.d);
   }
   const ciTot = Object.values(ciB).reduce((a, v) => a + v, 0);
   const waits = (db.prepare(`SELECT max(0, (julianday(j.started_at) - julianday(j.created_at)) * 1440) v FROM ci_jobs j JOIN ci_runs r USING(repo, run_id)
@@ -164,6 +179,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
 
   const head = (k: string, n: number) => `<header><span>${esc(k)}</span><span>${String(n).padStart(2, "0")}</span></header>`;
   const kpi = (k: string, v: string, n = "") => `<div class="kpi"><div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>${n ? `<div class="n">${esc(n)}</div>` : ""}</div>`;
+  const keyList = (ps: { label: string; v: number; c: string }[], total: number, unit = "") => `<div class="key">${ps.filter((p) => p.v > 0).map((p) => `<div><i style="background:${p.c}"></i><b>${pct(p.v, total)}</b> ${esc(p.label)}<span>${n0(p.v)}${unit}</span></div>`).join("")}</div>`;
   const pages: string[] = [];
   let num = 1;
   const page = (kicker: string, title: string, body: string) => pages.push(`<section class="page">${head(kicker, ++num)}<h1>${esc(title)}</h1>${body}</section>`);
@@ -188,25 +204,17 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
      ${ciTot ? kpi("CI runner minutes", n0(ciTot * 60), n0(runs) + " workflow runs") : ""}
      ${prod?.promotions ? kpi("Promotions", n0(prod.promotions), n0(prod.hotfixes ?? 0) + " hotfixes") : ""}</div>`);
 
-  page("All work, not only what merged", "Where the agent spend went", `<p class="lead">Each call is charged to the pull request it served and grouped by what happened to that PR. Coordination is spread over the PRs each coordinating session worked on. Calls with no PR keep their own buckets; nothing is dropped.</p>
-    ${(() => { const parts = [["Merged", merged, INK], ["Still open", open, INK2], ["Closed or reverted", closed + reverted, VER], ["No PR", noPr, INK3]] as const; let x = 0;
-      return `<svg viewBox="0 0 900 30" width="900" height="30">${parts.map(([, v, c]) => { const w = (900 * v) / T; const r = `<rect x="${x}" y="0" width="${Math.max(w - 2, 0.5)}" height="30" fill="${c}"/>`; x += w; return r; }).join("")}</svg>
-      <div class="legend">${parts.map(([l, v, c]) => `<span><i style="background:${c}"></i>${l} ${pct(v, T)}</span>`).join("")}</div>`; })()}
-    <div class="row"><div class="col">${table(["Outcome", "PRs opened", "Direct", "Coordination", "Share"], [
-      ["Merged", n0(out.opened.merged), usd(b["direct:merged"] ?? 0), usd(b["coord:merged"] ?? 0), pct(merged, T)],
-      ["Still open", n0(out.opened.open), usd(b["direct:open"] ?? 0), usd(b["coord:open"] ?? 0), pct(open, T)],
-      ["Closed without merging", n0(out.opened.closed), usd(b["direct:closed"] ?? 0), usd(b["coord:closed"] ?? 0), pct(closed, T)],
-      ...(reverted ? [["Merged, then reverted", n0(out.opened.reverted), usd(b["direct:reverted"] ?? 0), usd(b["coord:reverted"] ?? 0), pct(reverted, T)]] : []),
-      ["Branch work after its PR closed", "–", usd(b["unattr:after-close"] ?? 0), "–", pct(b["unattr:after-close"] ?? 0, T)],
-      ["On a branch, never opened as a PR", "–", usd(b["unattr:branch-no-pr"] ?? 0), "–", pct(b["unattr:branch-no-pr"] ?? 0, T)],
-      ["No branch or PR", "–", usd(b["unattr:no-branch"] ?? 0), b["coord:unallocated"] ? usd(b["coord:unallocated"]) : "–", pct((b["unattr:no-branch"] ?? 0) + (b["coord:unallocated"] ?? 0), T)],
-    ], [1, 2, 3, 4])}</div><div class="col narrow"><h2>Reading it</h2><p>Closed PRs took ${pct(closed, T)} of spend${out.closedMedianHours != null ? `, and a closed PR lived a median of ${Math.round(out.closedMedianHours)} hours` : ""}. Open PRs hold ${usd(open)} of work in progress: it may still merge, so it is not waste yet.</p></div></div>`);
+  page("All work, not only what merged", "Where the agent spend went", `<p class="lead">Each call is charged to the pull request it served and grouped by what happened to that PR. Calls with no PR keep their own group; nothing is dropped.</p>
+    ${flowSvg(spendFlows(out), FLOW_COLORS, { w: 960, h: 330 })}
+    <p style="margin-top:5mm;max-width:190mm">Direct is work on the change itself; coordination is the sessions that plan, dispatch and review. Closed PRs took ${pct(closed, T)} of spend${out.closedMedianHours != null ? ` and lived a median of ${Math.round(out.closedMedianHours)} hours` : ""}. Open PRs hold ${usd(open)}: it may still merge, so it is not waste yet.</p>`);
 
   page("By week", "Spend and merged changes, week by week", `<p class="lead">Indigo is work that merged; vermilion is work that did not (open, closed, reverted or no PR). Above each bar: PRs merged that week and spend per merged PR. The first and last weeks can be partial; "–" marks weeks with agent data for under 60% of merged changes.</p>${weeklyChart(out, new Map(weeklyPercentiles(changes).map((w) => [w.week, w.coverage])))}`);
 
   if (changes.length) page("Cost per change", "What one change costs", `<p class="lead wide">Agent cost per merged or pending change (direct plus allocated coordination). Median ${usd(q(changes.map((c) => c.agent_usd), 0.5), 2)}, P90 ${usd(q(changes.map((c) => c.agent_usd), 0.9), 2)}; the most expensive 10% of changes account for ${pct([...changes].sort((a, b) => b.agent_usd - a.agent_usd).slice(0, Math.ceil(changes.length / 10)).reduce((s, c) => s + c.agent_usd, 0), changes.reduce((s, c) => s + c.agent_usd, 0))} of the spend.</p>
-    <div class="row">${dims.slice(0, 3).map((d) => `<div class="col">${dimTable(changes, d, o.teams ?? {})}</div>`).join("")}</div>
-    ${withData >= 20 ? `<div style="margin-top:5mm"><h2>Many cheap changes, few expensive ones</h2><div class="legend"><span><i style="background:${INK3}"></i>Share of changes</span><span><i style="background:${INK}"></i>Share of spend</span><span>By agent cost per change, in USD; changes without agent data left out</span></div>${costSpread(changes.map((c) => c.agent_usd).filter((v) => v > 0))}</div>` : ""}`);
+    ${(() => { const g = dims.slice(0, 3).map((d) => dimRows(changes, d, o.teams ?? {})).filter((x) => x.rows.length); return g.length ? `<div class="legend"><span><i style="background:${VER};border-radius:50%"></i>Median change</span><span><i style="background:${INK};border-radius:50%"></i>One in ten costs more than this (P90)</span><span>Changes with agent data; logarithmic scale</span></div>${rangeSvg(g, { w: 960 })}` : ""; })()}
+    ${""}`);
+
+  if (withData >= 20) page("Cost per change", "Many cheap changes, few expensive ones", `<div><div class="legend"><span><i style="background:${INK3}"></i>Share of changes</span><span><i style="background:${INK}"></i>Share of spend</span><span>By agent cost per change, in USD; changes without agent data left out</span></div>${costSpread(changes.map((c) => c.agent_usd).filter((v) => v > 0), 970, 380)}</div>`);
 
   const trend = weeklyPercentiles(changes);
   // CI incidents: weeks where the failed-run share is at least twice the typical week and >= 20%.
@@ -219,7 +227,6 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
   const covered = trend.filter((w) => w.coverage >= 0.6), gaps = trend.length - covered.length;
   if (trend.length >= 2) page("Over time", "Cost per merged change, week by week", `<p class="lead wide">Percentiles of agent cost per merged change, by the week it merged: P50 is the typical change, P90 and P99 the expensive tail; averages hide the tail, so they are not shown.${incidents.size ? " Shaded weeks had a CI incident (at least twice the usual share of failed runs): changes caught in it wait, re-enter the queue and need extra agent sessions, so the tail rises that week and the next." : ""}${gaps ? ` ${gaps} week${gaps > 1 ? "s" : ""} with agent data for under 60% of merged changes ${gaps > 1 ? "are" : "is"} left out (session logs gone), not shown as cheap.` : ""}</p>
     ${trendChart(covered, incidents)}
-    <div class="compact">${table(["Week", "Merged", "Agent data", "P50", "P90", "P99", "Max", "CI runs failed"], (covered.length >= 2 ? covered : trend).map((w) => { const c = ciWeeks.get(w.week), ok = w.coverage >= 0.6; return [short(w.week), n0(w.n), pct(w.coverage, 1), ok ? usd(w.p50, 2) : "–", ok ? usd(w.p90, 2) : "–", ok ? usd(w.p99, 2) : "–", ok ? usd(w.max, 2) : "–", c ? pct(c.failed, c.runs) : "–"]; }), [1, 2, 3, 4, 5, 6, 7])}</div>
 `);
 
   // Month by month: the last few calendar months to the report's end, with agent-data coverage.
@@ -231,6 +238,18 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       const t = monthTable(mr), low = mr.filter((r) => r.coverage != null && r.coverage < 0.6);
       const shown = ["mergedPerDay", "leadP50h", "queueYield", "perMergedUsd", "p90Usd", "notMergedShare", "ciFailedShare", "ciPerMergedUsd"]
         .map((k) => TIMELINE_METRICS.find((m) => m.key === k)!).filter((m) => tl.months.some((x) => x.values[m.key] != null)).slice(0, 6);
+      const good = tl.months.filter((m) => m.coverage == null || m.coverage >= 0.6), [pm, nm] = good.slice(-2);
+      if (nm && pm) {
+        const moves = shiftRows(pm, nm), mn = (m: TimelineMonth) => new Date(m.from + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+        const up = moves.filter((x) => (x.now / x.was > 1.03 && x.better === "up") || (x.now / x.was < 0.97 && x.better === "down")).length;
+        page("What changed", `${mn(pm)} to ${mn(nm)}: ${up} of ${moves.length} improved`, `<p class="lead wide">Bar length is how many times each measure moved, on the same scale for all; to the right is better.${nm.partial ? ` ${mn(nm)} is not finished.` : ""} The kind of work also changed between periods, so this shows what happened, not why.</p>${shiftSvg(moves, { w: 960, was: mn(pm), now: mn(nm) })}`);
+      }
+      const pts = weekPath(tl.months);
+      if (pts.length >= 3) page("Output and cost", "More merged, and what each one cost", `<p class="lead wide">Each point is a week, joined in order. Moving right is more merged pull requests per day; moving down is less agent spend per merged change. The red point is the latest week${pts.some((x) => x.partial) ? "; hollow points are weeks that are not finished or are cut by the month" : ""}.</p>${pathSvg(pts, { w: 960, h: 410, x: "merged per day", y: "Agent spend per merged change" })}`);
+      const byDay: Record<string, number> = {};
+      for (const d of db.prepare("SELECT substr(merged_at, 1, 10) d, count(*) n FROM prs WHERE repo=? AND merged_at>=? AND merged_at<? GROUP BY 1").all(repo, o.from, o.to) as any[]) byDay[d.d] = d.n;
+      const best = Object.entries(byDay).sort((x, y) => y[1] - x[1])[0];
+      if (best) page("Every day", `${n0(Object.values(byDay).reduce((x, y) => x + y, 0))} merged pull requests, day by day`, `<p class="lead wide">One square per day; darker means more merged. The busiest day was ${short(best[0])}, with ${n0(best[1])}.</p><div class="wf">${calendarSvg(byDay, o.from.slice(0, 10), o.to.slice(0, 10), { w: 690, cell: 46, unit: "merged" })}<div>${tl.months.map((m) => `<div class="kpi" style="margin-bottom:5mm"><div class="k">${new Date(m.from + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", timeZone: "UTC" })}</div><div class="v">${m.values.mergedPerDay?.toFixed(1) ?? "–"}</div><div class="n">merged per day${m.partial ? ", so far" : ""}</div></div>`).join("")}</div></div>`);
       page("Months and weeks", "Each month, and the weeks inside it", `<div class="legend"><span><i style="background:#E4E3DA;border-top:1.5px solid #8A8FB0"></i>The month</span><span><i style="background:${INK}"></i>Each week in it, labelled by its first day</span><span><i style="background:${INK};opacity:.62"></i>Week not finished</span><span>– no data</span></div>
         <div class="panels">${shown.map((m) => `<div><h2>${esc(m.label)}</h2><p>${m.better === "up" ? "Higher" : "Lower"} is better</p>${panelSvg(m, tl.months, { w: 300, h: 168 })}</div>`).join("")}</div>`);
       page("Month by month", "How the last months compare", `<p class="lead wide">Calendar months; the last one runs to the report's end. Compare rates (per day, per merged change, shares, percentiles) rather than totals when a month is partial.${low.length ? ` <b>${low.map((r) => r.month).join(", ")}</b>: agent session logs for that period are no longer on disk (coverage under 60%), so read delivery and CI there, not agent cost.` : ""}</p>
@@ -249,18 +268,19 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       <p class="lead" style="margin-top:4mm">Coordination is the share of orchestrating and coordinating sessions allocated to the change by how much attention they gave it. Run <i>yamazumi explain --pr N</i> for the sessions and token mix behind each row.</p>`);
   }
 
-  if (adds) page("Merge queue", `${pct(adds - (qr.merged ?? 0), adds)} of queue entries left without merging`, `<div class="row"><div class="col">${hbar([
+  if (adds) page("Merge queue", `${pct(adds - (qr.merged ?? 0), adds)} of queue entries left without merging`, `<div class="row"><div class="col">${(() => { const ps = [
       { label: "Merged", v: qr.merged ?? 0, c: INK }, { label: "Removed by hand", v: qr.manual ?? 0, c: VER },
-      { label: "Failed checks", v: (qr.failed_checks ?? 0), c: INK2 }, { label: "Merge conflict", v: qr.merge_conflict ?? 0, c: INK2 }, { label: "Checks timed out", v: qr.checks_timed_out ?? 0, c: INK2 },
-    ].filter((x) => x.v), n0)}<p class="lead">How ${n0(adds)} queue entries ended.</p></div>
-    <div class="col compact">${table(["Week", "Entries", "Merged", "By hand", "Failed", "Yield"], qWeeks.filter((w) => w.adds).slice(-6).map((w) => [short(w.w), n0(w.adds), n0(w.merged), n0(w.manual), n0(w.failed), w.adds ? (w.merged / w.adds).toFixed(2) : "–"]), [1, 2, 3, 4, 5])}
+      { label: "Failed or timed out", v: (qr.failed_checks ?? 0) + (qr.checks_timed_out ?? 0), c: INK2 }, { label: "Conflict, other, or still queued", v: Math.max(0, adds - (qr.merged ?? 0) - (qr.manual ?? 0) - (qr.failed_checks ?? 0) - (qr.checks_timed_out ?? 0)), c: INK3 }];
+      return `<div class="wf">${waffleSvg(ps, { cell: 16 })}${keyList(ps, adds)}</div>`; })()}</div>
+    <div class="col"><p>Each square is one percent of ${n0(adds)} entries.</p>
     ${(() => { const h = queueHealth(db, repo, o.from, o.to); return h.groups ? `<div class="kpis flat" style="margin-top:6mm">${kpi("Groups built per merge", h.groupsPerMerge?.toFixed(1) ?? "–", `${n0(h.groups)} merge groups`)}${kpi("Groups restarted", pct(h.cancelledShare ?? 0, 1), "had a cancelled run")}${kpi("Green group", h.greenP50 != null ? h.greenP50.toFixed(0) + " min" : "–", h.greenP90 != null ? "P90 " + h.greenP90.toFixed(0) + " min" : "")}</div>` : ""; })()}</div></div>
     <div style="margin-top:4mm"><h2>Entries per week, by how they ended</h2><div class="legend"><span><i style="background:${INK}"></i>Merged</span><span><i style="background:${VER}"></i>Removed by hand</span><span><i style="background:${INK2}"></i>Failed or timed out</span><span><i style="background:${INK3}"></i>Conflict, other, or still queued</span></div>
     ${stackedWeeks(qWeeks.slice(Math.max(0, qWeeks.findIndex((w) => w.adds))).map((w) => ({ label: short(w.w), parts: [w.merged ?? 0, w.manual ?? 0, w.failed ?? 0, Math.max(0, w.adds - w.merged - w.manual - w.failed)] })), [INK, VER, INK2, INK3])}</div>`);
 
-  if (ciTot) page("CI", "Runner time by outcome", `<div class="row"><div class="col">${hbar(Object.entries(ciB).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })), (v) => n0(v * 60) + " min")}
-     <p class="lead">Runner minutes estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
-    <div class="col"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
+  if (ciTot) page("CI", "Where the runner minutes went", `<div class="row"><div class="col">${(() => { const col: Record<string, string> = { "Succeeded, PR merged": INK, "Succeeded, no PR": INK2, "Succeeded, PR not merged": INK3, "Failed runs": "#F6A48F", "Cancelled runs": VER }, ps = Object.keys(col).filter((k) => ciB[k]).map((k) => ({ label: k, v: ciB[k] * 60, c: col[k] }));
+      return `<div class="wf">${waffleSvg(ps, { cell: 26 })}${keyList(ps, ciTot * 60, " min")}</div>`; })()}
+     <p style="margin-top:5mm">Each square is one percent of ${n0(ciTot * 60)} runner minutes, estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
+    <div class="col narrow"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
      ${fleetDays.usd ? `<h2>Fleet cost</h2><p>The self-hosted fleet cost ${usd(fleetDays.usd)} in the days its price is known. With a fixed-price fleet, wasted runs raise the wait for every other job, not the bill.</p>` : ""}</div></div>`);
   const ciModel = runs ? ciCost(db, repo, o.from, o.to, { periods: o.fleet, classes: o.classes }) : null;
   if (ciModel && ciModel.byWeek.length) {
@@ -268,24 +288,28 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       { runs: 0, wall: 0, runner: 0, cpu: 0, hosted: 0, provider: 0, self: 0, waste: 0, unpriced: 0 });
     const billed = db.prepare(`SELECT sum(gross_usd) g, sum(net_usd) n FROM billing_usage WHERE repo = ? AND product = 'actions' AND sku LIKE 'Actions %' AND sku <> 'Actions storage' AND month BETWEEN substr(?, 1, 7) AND substr(?, 1, 7)`).get(name, o.from, lastDay) as any;
     page("CI cost", "What CI cost, in time and money", `<div class="kpis flat">${kpi("Wall-clock minutes", n0(tot.wall * 60), "run start to finish, waits included")}${kpi("Runner minutes", n0(tot.runner * 60), `${((tot.runner * 60) / Math.max(tot.runs, 1)).toFixed(1)} per run on average`)}${kpi("CPU minutes", n0(tot.cpu * 60), "runner time × vCPUs")}${kpi("CI USD", usd(tot.hosted + tot.provider + tot.self), [`GitHub ${usd(tot.hosted)}`, tot.provider ? `providers ${usd(tot.provider)}` : "", `self-hosted ${usd(tot.self)}`].filter(Boolean).join(" · "))}${kpi("Failed or cancelled", usd(tot.waste), pct(tot.waste, tot.hosted + tot.provider + tot.self) + " of CI cost")}</div>
-      <div class="row" style="margin-top:6mm"><div class="col compact">${table(["Week", "Runs", "Wall min", "Runner min", "CPU min", "GitHub USD", ...(tot.provider ? ["Provider USD"] : []), "Self-hosted USD"], ciModel.byWeek.map((r) => [short(r.key), n0(r.runs), n0(r.wallHours * 60), n0(r.runnerHours * 60), n0(r.cpuHours * 60), usd(r.hostedUsd, 2), ...(tot.provider ? [usd(r.providerUsd, 2)] : []), usd(r.selfHostedUsd, 2)]), [1, 2, 3, 4, 5, 6, 7])}</div>
-      <div class="col compact">${table(["Runner class", "Runner min", "CPU min", "USD"], ciModel.byClass.slice(0, 7).map((r) => [r.key, n0(r.runnerHours * 60), n0(r.cpuHours * 60), usd(r.hostedUsd + r.providerUsd + r.selfHostedUsd, 2)]), [1, 2, 3])}
-      <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU minutes." : ""}${tot.unpriced ? ` ${n0(tot.unpriced * 60)} runner minutes on third-party runners have no price yet; declare their class price.` : ""} Third-party runner providers bill separately from GitHub.</p></div></div>`);
+      <h2 style="margin-top:4mm">Runner minutes per week</h2>${stackedWeeks(ciModel.byWeek.slice(-14).map((r) => ({ label: short(r.key), parts: [r.runnerHours * 60] })), [INK], 970, 135)}
+      <div class="row"><div class="col"><h2 style="margin-top:3mm">Minutes by runner</h2>${hbar(ciModel.byClass.slice(0, 5).map((r) => ({ label: r.key, v: r.runnerHours * 60, c: INK })), (v) => n0(v), 460)}</div>
+      <div class="col">      <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU minutes." : ""}${tot.unpriced ? ` ${n0(tot.unpriced * 60)} runner minutes on third-party runners have no price yet; declare their class price.` : ""} Third-party runner providers bill separately from GitHub.</p></div></div>`);
   }
 
   const sv = runs && o.savings ? ciSavings(db, repo, o.from, o.to, o.savings) : null;
   if (sv) {
     const x = (v: number) => (v / sv.ownUsd).toFixed(0) + "×", month = 365 / 12 / sv.days;
-    page("CI savings", `Our CI server cost ${usd(sv.ownUsd)}; GitHub would have charged ${usd(sv.floor)} or more`, `<p class="lead">${short(sv.from)} to ${short(new Date(Date.parse(sv.to) - 864e5).toISOString())}: ${n0(sv.minutes)} runner minutes in ${n0(sv.jobs)} jobs on one server of ${sv.vcpus} vCPUs at ${usd(sv.usdMonth)} a month. The same jobs at GitHub's list price per minute, each rounded up to a whole minute:</p>
-      <div class="row"><div class="col">${hbar([{ label: "Our server", v: sv.ownUsd, c: VER }, { label: "GitHub, all on 2 cores", v: sv.floor, c: INK }, { label: "GitHub, size jobs ask for", v: sv.requested, c: INK }, { label: "GitHub, same size as ours", v: sv.sameSize, c: INK }], (v) => usd(v))}</div>
-      <div class="col"><div class="kpis flat">${kpi("Saved per month, at least", usd((sv.floor - sv.ownUsd) * month), `${x(sv.floor)} our cost`)}${kpi("By the size jobs ask for", usd((sv.requested - sv.ownUsd) * month), `${x(sv.requested)} our cost`)}</div></div></div>
-      <div class="compact" style="margin-top:4mm">${table(["Runner", "Count", "vCPU / RAM", "Share of server", "Minutes", "Job P50 / avg", "Ours per min, by share", "Ours per min, effective", "GitHub per min", "Our cost", "GitHub cost"], sv.classes.map((c) => [c.key, n0(c.runners), `${c.vcpus} / ${c.memGb ?? "?"} GB`, (100 * c.share).toFixed(1) + "%", n0(c.minutes), `${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min`, usd(c.usdPerMinFull, 5), usd(c.usdPerMinEffective, 5), `${usd(c.githubUsdPerMin, 3)} (${c.github})`, usd(c.ownUsd, 2), usd(c.githubUsd)]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}</div>
-      <p style="margin-top:3mm;font-size:9pt">An estimate, not a bill: jobs come from ${n0(sv.sampledRuns)} sampled runs (±${usd(sv.margin)} on the size jobs ask for, 95%) and are assumed to take as long on GitHub. By share: each vCPU sold once, never idle. Effective: the price over the vCPU minutes assigned to jobs, ${(100 * sv.used).toFixed(0)}% of the server because runner limits overlap. Per month assumes this pace. Server administration is not included, and GitHub's included usage is not deducted.${sv.excludedMinutes ? ` ${n0(sv.excludedMinutes)} minutes of jobs that only wait are not charged on GitHub's side.` : ""}${sv.unsampledDays.length ? ` No job detail for ${sv.unsampledDays.map(short).join(", ")}: estimated from the rest of the week.` : ""}</p>`);
+    const note = (v: number) => `${usd(v)}, ${x(v)} as much`;
+    page("CI savings", `Our CI server cost ${usd(sv.ownUsd)}; GitHub would have charged ${usd(sv.floor)} or more`, `<p class="lead wide">Each square is ${usd(sv.ownUsd)}: what our server of ${sv.vcpus} vCPUs cost from ${short(sv.from)} to ${short(new Date(Date.parse(sv.to) - 864e5).toISOString())}, at ${usd(sv.usdMonth)} a month. The other rows are GitHub's list price for the same ${n0(sv.jobs)} jobs and ${n0(sv.minutes)} minutes.</p>
+      ${blocksSvg([{ label: "Our server", v: sv.ownUsd, note: usd(sv.ownUsd) }, { label: "GitHub, all on 2 cores", v: sv.floor, note: note(sv.floor) }, { label: "GitHub, the size jobs ask for", v: sv.requested, note: note(sv.requested) }, { label: "GitHub, same size as ours", v: sv.sameSize, note: note(sv.sameSize) }], { w: 960 })}
+      <h2 style="margin-top:7mm">Added up day by day, with every job on 2 cores</h2>${gapSvg(sv.byDay.map((t) => ({ d: t.d, low: t.own, high: t.floor })), { w: 960, h: 190, low: "our server", high: "GitHub" })}`);
+    page("CI price per minute", "What a thousand minutes cost on each runner", `<div class="row"><div class="col">
+      <div class="legend"><span><i style="background:${VER};border-radius:50%"></i>Our server</span><span><i style="background:${INK};border-radius:50%"></i>GitHub, same size</span><span>Logarithmic scale</span></div>${rangeSvg([{ name: "", rows: sv.classes.map((c) => ({ label: c.key, note: `${c.vcpus} vCPU${c.memGb ? `, ${c.memGb} GB` : ""}`, a: c.usdPerMinEffective * 1000, b: c.githubUsdPerMin * 1000 })) }], { w: 960 })}</div></div>
+      <div class="kpis">${kpi("Saved per month, at least", usd((sv.floor - sv.ownUsd) * month), "every job on 2 cores")}${kpi("By the size jobs ask for", usd((sv.requested - sv.ownUsd) * month), "at this pace")}${kpi("Server assigned", (100 * sv.used).toFixed(0) + "%", "of its vCPU time; limits overlap")}</div>
+      <div class="compact" style="margin-top:4mm">${table(["Runner", "Count", "Share of server", "Minutes", "Job P50 / avg", "Ours per min, by share", "Ours per min, effective", "GitHub per min", "Our cost", "GitHub cost"], sv.classes.map((c) => [c.key, n0(c.runners), (100 * c.share).toFixed(1) + "%", n0(c.minutes), `${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min`, usd(c.usdPerMinFull, 5), usd(c.usdPerMinEffective, 5), usd(c.githubUsdPerMin, 3), usd(c.ownUsd, 2), usd(c.githubUsd)]), [1, 2, 3, 4, 5, 6, 7, 8, 9])}</div>
+      <p style="margin-top:3mm;font-size:8.5pt">An estimate, not a bill: jobs come from ${n0(sv.sampledRuns)} sampled runs (±${usd(sv.margin)} on the size jobs ask for, 95%), each rounded up to a whole minute, and are assumed to take as long on GitHub. By share: each vCPU sold once, never idle. Effective: the price over the vCPU minutes assigned to jobs. Server administration is not included, and GitHub's included usage is not deducted.${sv.excludedMinutes ? ` ${n0(sv.excludedMinutes)} minutes of jobs that only wait are not charged on GitHub's side.` : ""}${sv.unsampledDays.length ? ` No job detail for ${sv.unsampledDays.map(short).join(", ")}: estimated from the rest of the week.` : ""}</p>`);
   }
 
   if (runs) {
     const cap = ciCapacity(db, repo, o.from, o.to, { classes: o.classes, hosts: o.hosts, periods: o.fleet });
-    const hs = cap.hosts.filter((h) => h.runnerHours >= 1).slice(0, 6);
+    const all = cap.hosts.reduce((a, h) => a + h.runnerHours, 0), hs = cap.hosts.filter((h) => h.runnerHours >= Math.max(1, all / 50)).slice(0, 4);
     if (hs.length) {
       const m = hs[0], f1 = (x: number | null) => (x == null ? "–" : x.toFixed(1)), pc = (x: number | null) => (x == null ? "–" : (100 * x).toFixed(0) + "%");
       page("CI capacity", `${m.host}: ${f1(m.busy.p95 ?? m.busy.mean)} of ${m.runnersDeclared ?? m.runnersObserved} runners busy ${m.busy.p95 != null ? "at P95" : "on average"}`, `<p class="lead">Self-hosted sizing. A runner process is not a unit of capacity: many runners on one machine can all be free and the CPU still be full. So two ratios: <b>occupancy</b> (busy runners over runners) and <b>CPU demand</b> (busy runners × their class's vCPUs over the host's vCPUs). ${m.source === "snapshots" ? "Busy counts come from runner snapshots, so P95 and peak are exact." : "No runner snapshots yet: only averages are shown (P95 and peak cannot be read from sampled jobs). Run <code>yamazumi watch:runners</code> or keep <code>yamazumi up</code> open for a day."}</p>
@@ -324,12 +348,13 @@ p{font-size:10.5pt;line-height:1.6;color:${SEC}}.lead{max-width:160mm;margin-bot
 .k,.kpi .k{font-size:9.5pt;color:${SEC}}.kpi .v{font-family:Ship;font-size:21pt;margin-top:1mm}.kpi .n{font-size:8.5pt;color:${SEC};margin-top:1mm}
 .big{font-family:Ship;font-size:54pt;line-height:1;margin:3mm 0}
 table{border-collapse:collapse;font-size:9.5pt;width:100%}th{font-family:Mid;font-weight:400;text-align:left;color:${SEC};border-bottom:1px solid ${LINE};padding:2mm 2mm 2mm 0}
-td{padding:1.6mm 2mm 1.6mm 0;border-bottom:1px solid #ECEBE4;vertical-align:top}table.out td{font-size:9pt}.lead.wide{max-width:none}.dbar{height:1.4mm;background:${INK};margin:1mm 0 0 auto;border-radius:.6mm}.panels{display:grid;grid-template-columns:repeat(3,300px);justify-content:space-between;row-gap:6mm}.panels h2{margin:0}.panels p{font-size:8.5pt;margin-bottom:1mm}.panels .tick{font-size:10px}.months td:first-child{white-space:nowrap}.compact td,.compact th{font-size:8.5pt;padding-top:1mm;padding-bottom:1mm}td.r,th.r{white-space:nowrap}.r{text-align:right}
+td{padding:1.6mm 2mm 1.6mm 0;border-bottom:1px solid #ECEBE4;vertical-align:top}table.out td{font-size:9pt}.lead.wide{max-width:none}.dbar{height:1.4mm;background:${INK};margin:1mm 0 0 auto;border-radius:.6mm}.panels{display:grid;grid-template-columns:repeat(3,300px);justify-content:space-between;row-gap:6mm}.panels h2{margin:0}.panels p{font-size:8.5pt;margin-bottom:1mm}.panels .tick{font-size:10px}.months td:first-child{white-space:nowrap}.compact.months td,.compact.months th{padding-top:.6mm;padding-bottom:.6mm}.compact td,.compact th{font-size:8.5pt;padding-top:1mm;padding-bottom:1mm}td.r,th.r{white-space:nowrap}.r{text-align:right}
 .find{border-left:3px solid ${VER};padding-left:4mm;margin-bottom:5mm;font-size:10pt;line-height:1.55;color:${SEC}}.find b{font-family:Mid;font-weight:400;display:block;font-size:11pt;margin-bottom:1mm;color:${INK}}
 .legend{display:flex;gap:7mm;font-size:9.5pt;color:${SEC};margin:2mm 0 5mm}.legend i{display:inline-block;width:3mm;height:3mm;margin-right:2mm}
 .cover h1{font-size:44pt;margin-top:24mm}.logo svg{height:15mm;width:auto}
 .blocks{position:absolute;right:22mm;bottom:22mm;display:grid;grid-template-columns:repeat(4,15mm);gap:3mm}.blocks i{display:block;width:15mm;height:15mm;border-radius:1.2mm;background:${INK}}.blocks i.e{background:transparent}.blocks i.v{background:${VER}}
 .foot{position:absolute;bottom:9mm;left:20mm;right:20mm;font-size:8pt;color:${SEC};display:flex;justify-content:space-between}
+.wf{display:flex;gap:9mm;align-items:center}.wf svg{flex:none}.key div{font-size:10.5pt;color:${SEC};margin:1.6mm 0;white-space:nowrap}.key i{display:inline-block;width:3mm;height:3mm;margin-right:2mm}.key b{font-family:Mid;font-weight:400;color:${INK}}.key span{display:block;font-size:8.5pt;margin-left:5mm}
 </style></head><body>
 <section class="page cover"><div class="logo">${logo}</div><h1>${esc(o.title ?? "Agentic delivery report")}</h1>
 <p style="font-size:13pt">${esc(name)} · ${esc(day(o.from))} – ${esc(day(lastDay))}</p>
