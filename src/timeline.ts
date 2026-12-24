@@ -6,7 +6,7 @@ import { monthsBack, periodRows, type MonthRow, type Period } from "./months.ts"
 import type { FleetPeriod } from "./report.ts";
 import type { RunnerClass } from "./ci-cost.ts";
 
-export type TimelineMetric = { key: string; label: string; unit: "n" | "usd" | "pct" | "h"; better: "up" | "down"; alert: string | null; about: string };
+export type TimelineMetric = { key: string; label: string; unit: "n" | "usd" | "pct" | "h" | "min"; better: "up" | "down"; alert: string | null; about: string };
 
 /** Rates only: they compare across periods of different length. `alert` is the name in alerts.json. */
 export const TIMELINE_METRICS: TimelineMetric[] = [
@@ -18,6 +18,7 @@ export const TIMELINE_METRICS: TimelineMetric[] = [
   { key: "notMergedShare", label: "Spend that did not merge", unit: "pct", better: "down", alert: "not_merged_share", about: "Share of agent spend on open, closed or reverted pull requests, or on no pull request." },
   { key: "queueYield", label: "Merge-queue yield", unit: "pct", better: "up", alert: "queue_yield", about: "Merges divided by queue entries. 100% means every entry merged the first time." },
   { key: "ciPerMergedUsd", label: "CI cost per merged change", unit: "usd", better: "down", alert: null, about: "Hosted, provider and self-hosted CI cost divided by merged changes." },
+  { key: "ciMinPerMerged", label: "CI minutes per merged change", unit: "min", better: "down", alert: null, about: "Runner minutes of every CI run, failed and cancelled ones included, divided by merged changes." },
   { key: "ciFailedShare", label: "CI runs that failed", unit: "pct", better: "down", alert: "ci_failed_share", about: "Share of completed CI runs that failed." },
   { key: "ciCancelledShare", label: "CI runs cancelled", unit: "pct", better: "down", alert: "ci_cancelled_share", about: "Share of completed CI runs that were cancelled." },
 ];
@@ -70,7 +71,7 @@ export const timeline = (...a: Parameters<typeof timelineRows>): TimelineMonth[]
  *  same function to the browser with toString(), so it cannot use anything outside its body. */
 export function panelSvg(metric: { key: string; label: string; unit: string }, months: TimelineMonth[], o: { w?: number; h?: number; rule?: { above?: number; below?: number } | null; selected?: string | null } = {}): string {
   const W = o.w ?? 430, H = o.h ?? 150, top = 20, bottom = 34, base = H - bottom;
-  const fmt = (v: number) => (metric.unit === "usd" ? "$" + v.toFixed(v < 100 ? 2 : 0) : metric.unit === "pct" ? (100 * v).toFixed(0) + "%" : metric.unit === "h" ? (v < 48 ? v.toFixed(1) + " h" : (v / 24).toFixed(1) + " d") : v.toFixed(1));
+  const fmt = (v: number) => (metric.unit === "usd" ? "$" + v.toFixed(v < 100 ? 2 : 0) : metric.unit === "pct" ? (100 * v).toFixed(0) + "%" : metric.unit === "min" ? Math.round(v).toLocaleString("en-US") + " min" : metric.unit === "h" ? (v < 48 ? v.toFixed(1) + " h" : (v / 24).toFixed(1) + " d") : v.toFixed(1));
   const val = (p: TimelinePoint) => p.values[metric.key];
   const limit = o.rule ? (o.rule.above ?? o.rule.below ?? null) : null;
   const all = months.flatMap((m) => [m, ...m.weeks]).map(val).filter((v): v is number => v != null);

@@ -1,6 +1,7 @@
 // The interactive report: one self-contained HTML file (no network, no build step for the reader).
 // Months with their weeks, a comparison of any two periods, editable rules and every change behind
 // the numbers. The local server serves the same page at /explore and redraws it when data arrives.
+import { ciSavings, type Savings, type SavingsConfig } from "./ci-savings.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { changeDetails } from "./breakdown.ts";
@@ -14,10 +15,10 @@ import type { RunnerClass } from "./ci-cost.ts";
 const WEB = new URL("../web/", import.meta.url).pathname;
 
 export type ExploreChange = { n?: number; title?: string; why?: string; date: string; status: "merged" | "closed"; usd: number; direct: number; hours: number; lines: number; ci: number; tier?: string; area?: string; executor?: string };
-export type ExploreData = { repo: string; title: string; generated: string; live: boolean; demo: boolean; anonymous: boolean; metrics: TimelineMetric[]; months: TimelineMonth[]; rules: Record<string, number>; changes: ExploreChange[] };
+export type ExploreData = { repo: string; title: string; generated: string; live: boolean; demo: boolean; anonymous: boolean; metrics: TimelineMetric[]; months: TimelineMonth[]; rules: Record<string, number>; changes: ExploreChange[]; savings: Savings | null };
 
 /** `anonymous` leaves out the repository, PR numbers, titles, areas, executors and reasons. */
-export function exploreData(db: DatabaseSync, repo: string, prices: string, o: { months?: number; until?: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; rules?: Rule[]; title?: string; anonymous?: boolean; live?: boolean; explainTop?: number } = {}): ExploreData {
+export function exploreData(db: DatabaseSync, repo: string, prices: string, o: { months?: number; until?: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; savings?: SavingsConfig; rules?: Rule[]; title?: string; anonymous?: boolean; live?: boolean; explainTop?: number } = {}): ExploreData {
   const all = changeDetails(db, repo, prices, { fleet: o.fleet, classes: o.classes });
   const months = timeline(db, repo, prices, { ...o, changes: all });
   const from = months[0]?.from ?? "9999", to = months.at(-1)?.to ?? "0000";
@@ -40,7 +41,9 @@ export function exploreData(db: DatabaseSync, repo: string, prices: string, o: {
     const m = TIMELINE_METRICS.find((x) => x.alert === r.metric), v = m && (m.better === "up" ? r.below : r.above);
     if (m && v != null) rules[m.key] = v;
   }
-  return { repo: o.anonymous ? "anonymous" : repo, title: o.title ?? (o.anonymous ? "Delivery, month by month" : `${repo.split("/")[1]}, month by month`), generated: new Date().toISOString(), live: !!o.live, demo: repo === DEMO_REPO, anonymous: !!o.anonymous, metrics: TIMELINE_METRICS, months, rules, changes };
+  const savings = o.savings ? ciSavings(db, repo, from, to, o.savings) : null;
+  if (savings && o.anonymous) savings.host = "server";
+  return { repo: o.anonymous ? "anonymous" : repo, title: o.title ?? (o.anonymous ? "Delivery, month by month" : `${repo.split("/")[1]}, month by month`), generated: new Date().toISOString(), live: !!o.live, demo: repo === DEMO_REPO, anonymous: !!o.anonymous, metrics: TIMELINE_METRICS, months, rules, changes, savings };
 }
 
 const read = (f: string) => readFileSync(WEB + f, "utf8");
@@ -59,6 +62,7 @@ ${read("explore.css")}</style></head><body><div class="wrap">
 <div class="grid" id="grid"></div>
 <section id="detail"><h2>One metric, closer</h2><div class="controls"><label>Metric <select id="metric"></select></label></div><p id="about"></p><div id="big" style="margin-top:18px"></div><p style="font-size:14px;margin-top:10px">Select a week to see its changes below.</p><details style="margin-top:14px"><summary>Show as a table</summary><div class="scroll" id="bigtable"></div></details></section>
 <section><h2>Compare two periods</h2><div class="controls"><label>From <select id="a"></select></label><label>To <select id="b"></select></label></div><div class="scroll" id="cmp"></div></section>
+<section id="savings"><h2>What CI would have cost on GitHub</h2><p id="svlead"></p><div class="controls"><label>Compare with <select id="svsize"><option value="floor">Every job on 2 cores (lowest)</option><option value="requested" selected>The size each job asks for</option><option value="sameSize">The size of the runner it used</option></select></label></div><p id="svsum" role="status"></p><div class="scroll"><table><thead><tr><th>Runner</th><th class="r">Count</th><th class="r">vCPU / RAM</th><th class="r">Share of server</th><th class="r">Minutes</th><th class="r">Job, median / average</th><th class="r">Ours per minute, by share</th><th class="r">Ours per minute, effective</th><th class="r">GitHub per minute, same size</th></tr></thead><tbody id="svrows"></tbody></table></div><p id="svnote" style="font-size:14px;margin-top:12px"></p></section>
 <section id="rules"><h2>Rules</h2><p>Set the limit you accept for each metric. Weeks that break it turn red in every chart. Rules stay in this browser; download them as alerts.json to get the same checks from <code>yamazumi alerts</code>.</p><div class="scroll"><table class="rules"><thead><tr><th>Metric</th><th>Limit per week</th><th>Result</th></tr></thead><tbody id="rulebody"></tbody></table></div><div class="controls"><button id="save">Download alerts.json</button><button id="reset">Restore defaults</button></div></section>
 <section id="changes"><h2>The changes behind the numbers</h2><div class="controls"><input type="search" id="q" placeholder="Number or title" aria-label="Search changes">${pick("area", "Area")}${pick("tier", "Review tier")}${pick("executor", "Executor")}${pick("status", "Result")}<button id="clear">Clear filters</button></div><p id="count" role="status"></p>
 <div class="legend"><span><i style="background:#151B46;border-radius:50%"></i>Merged</span><span><i style="background:#ED4824;border-radius:50%"></i>Closed or reverted</span><span>Cost on a logarithmic scale</span></div><div id="scatter" style="margin-top:12px"></div>

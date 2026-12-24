@@ -12,6 +12,7 @@ import { runChecks } from "./checks.ts";
 import { queueHealth } from "./queue.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, type RunnerClass } from "./ci-cost.ts";
+import { ciSavings, type SavingsConfig } from "./ci-savings.ts";
 import { ciCapacity, type HostSpec } from "./ci-capacity.ts";
 import { monthTable } from "./months.ts";
 import { panelSvg, timelineRows, TIMELINE_METRICS } from "./timeline.ts";
@@ -110,7 +111,7 @@ function dimTable(changes: ChangeDetail[], by: string, teams: Teams): string {
   return table([by[0].toUpperCase() + by.slice(1), "Changes", "Median USD", "P90 USD"], rows.map(([k, cs]) => [k, n0(cs.length), m(q(cs.map((c) => c.agent_usd), 0.5)), m(q(cs.map((c) => c.agent_usd), 0.9))]), [1, 2, 3]);
 }
 
-export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; hosts?: HostSpec[]; teams?: Teams; title?: string; dimensions?: string[]; months?: number };
+export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; hosts?: HostSpec[]; savings?: SavingsConfig; teams?: Teams; title?: string; dimensions?: string[]; months?: number };
 
 export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): string {
   const name = repo.split("/")[1];
@@ -175,7 +176,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     findings.unshift(`<div class="find"><b>Agent data covers ${pct(withData, changes.length)} of merged changes</b>Session logs for part of the period are gone, so cost per merged change here understates the real cost.${firstWeek ? ` Coverage is complete from the week of ${short(firstWeek)}; read cost from there on.` : ""}</div>`);
   }
   if (adds) findings.push(`<div class="find"><b>${n0(adds)} merge-queue entries produced ${n0(qr.merged ?? 0)} merges</b>${n0(adds - (qr.merged ?? 0))} entries left without merging; ${n0(qr.manual ?? 0)} were removed by hand.</div>`);
-  if (ciTot) findings.push(`<div class="find"><b>${pct((ciB["Cancelled runs"] ?? 0) + (ciB["Failed runs"] ?? 0), ciTot)} of CI runner time went to runs that failed or were cancelled</b>${n0(ciTot)} runner hours across ${n0(runs)} workflow runs.</div>`);
+  if (ciTot) findings.push(`<div class="find"><b>${pct((ciB["Cancelled runs"] ?? 0) + (ciB["Failed runs"] ?? 0), ciTot)} of CI runner time went to runs that failed or were cancelled</b>${n0(ciTot * 60)} runner minutes across ${n0(runs)} workflow runs.</div>`);
 
   page("Summary", "Where did the change stop?", `<div class="row"><div class="col">
      <div class="k">Cost per merged change, fully loaded</div><div class="big">${usd(T / Math.max(out.merged, 1), 2)}</div>
@@ -184,7 +185,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     <div class="kpis">${kpi("Pull requests opened", n0(opened), `${n0(out.opened.merged + out.opened.reverted)} merged · ${n0(out.opened.closed)} closed · ${n0(out.opened.open)} open`)}
      ${kpi("Overhead", (T / Math.max(direct, 1e-9)).toFixed(2) + "×", "total ÷ direct spend")}
      ${adds ? kpi("Merge-queue yield", ((qr.merged ?? 0) / adds).toFixed(2), "merges ÷ entries") : ""}
-     ${ciTot ? kpi("CI runner hours", n0(ciTot), n0(runs) + " workflow runs") : ""}
+     ${ciTot ? kpi("CI runner minutes", n0(ciTot * 60), n0(runs) + " workflow runs") : ""}
      ${prod?.promotions ? kpi("Promotions", n0(prod.promotions), n0(prod.hotfixes ?? 0) + " hotfixes") : ""}</div>`);
 
   page("All work, not only what merged", "Where the agent spend went", `<p class="lead">Each call is charged to the pull request it served and grouped by what happened to that PR. Coordination is spread over the PRs each coordinating session worked on. Calls with no PR keep their own buckets; nothing is dropped.</p>
@@ -257,8 +258,8 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     <div style="margin-top:4mm"><h2>Entries per week, by how they ended</h2><div class="legend"><span><i style="background:${INK}"></i>Merged</span><span><i style="background:${VER}"></i>Removed by hand</span><span><i style="background:${INK2}"></i>Failed or timed out</span><span><i style="background:${INK3}"></i>Conflict, other, or still queued</span></div>
     ${stackedWeeks(qWeeks.slice(Math.max(0, qWeeks.findIndex((w) => w.adds))).map((w) => ({ label: short(w.w), parts: [w.merged ?? 0, w.manual ?? 0, w.failed ?? 0, Math.max(0, w.adds - w.merged - w.manual - w.failed)] })), [INK, VER, INK2, INK3])}</div>`);
 
-  if (ciTot) page("CI", "Runner time by outcome", `<div class="row"><div class="col">${hbar(Object.entries(ciB).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })), (v) => n0(v) + " h")}
-     <p class="lead">Runner hours estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
+  if (ciTot) page("CI", "Runner time by outcome", `<div class="row"><div class="col">${hbar(Object.entries(ciB).sort((a, b) => b[1] - a[1]).map(([label, v]) => ({ label, v })), (v) => n0(v * 60) + " min")}
+     <p class="lead">Runner minutes estimated from the jobs of 1 in ${Math.round(scale)} runs (${n0(runs)} runs).</p></div>
     <div class="col"><div class="kpis flat">${kpi("Runner wait, P50", (q(waits, 0.5) || 0).toFixed(0) + " min")}${kpi("P90", (q(waits, 0.9) || 0).toFixed(0) + " min")}${kpi("P99", (q(waits, 0.99) || 0).toFixed(0) + " min")}</div>
      ${fleetDays.usd ? `<h2>Fleet cost</h2><p>The self-hosted fleet cost ${usd(fleetDays.usd)} in the days its price is known. With a fixed-price fleet, wasted runs raise the wait for every other job, not the bill.</p>` : ""}</div></div>`);
   const ciModel = runs ? ciCost(db, repo, o.from, o.to, { periods: o.fleet, classes: o.classes }) : null;
@@ -266,10 +267,20 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     const tot = ciModel.byWeek.reduce((a, r) => ({ runs: a.runs + r.runs, wall: a.wall + r.wallHours, runner: a.runner + r.runnerHours, cpu: a.cpu + r.cpuHours, hosted: a.hosted + r.hostedUsd, provider: a.provider + r.providerUsd, self: a.self + r.selfHostedUsd, waste: a.waste + r.failedUsd + r.cancelledUsd, unpriced: a.unpriced + r.unpricedHours }),
       { runs: 0, wall: 0, runner: 0, cpu: 0, hosted: 0, provider: 0, self: 0, waste: 0, unpriced: 0 });
     const billed = db.prepare(`SELECT sum(gross_usd) g, sum(net_usd) n FROM billing_usage WHERE repo = ? AND product = 'actions' AND sku LIKE 'Actions %' AND sku <> 'Actions storage' AND month BETWEEN substr(?, 1, 7) AND substr(?, 1, 7)`).get(name, o.from, lastDay) as any;
-    page("CI cost", "What CI cost, in time and money", `<div class="kpis flat">${kpi("Wall-clock hours", n0(tot.wall), "run start to finish, waits included")}${kpi("Runner hours", n0(tot.runner), "job time on runners")}${kpi("CPU hours", n0(tot.cpu), "runner time × vCPUs")}${kpi("CI USD", usd(tot.hosted + tot.provider + tot.self), [`GitHub ${usd(tot.hosted)}`, tot.provider ? `providers ${usd(tot.provider)}` : "", `self-hosted ${usd(tot.self)}`].filter(Boolean).join(" · "))}${kpi("Failed or cancelled", usd(tot.waste), pct(tot.waste, tot.hosted + tot.provider + tot.self) + " of CI cost")}</div>
-      <div class="row" style="margin-top:6mm"><div class="col compact">${table(["Week", "Runs", "Wall h", "Runner h", "CPU h", "GitHub USD", ...(tot.provider ? ["Provider USD"] : []), "Self-hosted USD"], ciModel.byWeek.map((r) => [short(r.key), n0(r.runs), n0(r.wallHours), n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd, 2), ...(tot.provider ? [usd(r.providerUsd, 2)] : []), usd(r.selfHostedUsd, 2)]), [1, 2, 3, 4, 5, 6, 7])}</div>
-      <div class="col compact">${table(["Runner class", "Runner h", "CPU h", "USD"], ciModel.byClass.slice(0, 7).map((r) => [r.key, n0(r.runnerHours), n0(r.cpuHours), usd(r.hostedUsd + r.providerUsd + r.selfHostedUsd, 2)]), [1, 2, 3])}
-      <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU hours." : ""}${tot.unpriced ? ` ${n0(tot.unpriced)} runner hours on third-party runners have no price yet; declare their class price.` : ""} Third-party runner providers bill separately from GitHub.</p></div></div>`);
+    page("CI cost", "What CI cost, in time and money", `<div class="kpis flat">${kpi("Wall-clock minutes", n0(tot.wall * 60), "run start to finish, waits included")}${kpi("Runner minutes", n0(tot.runner * 60), `${((tot.runner * 60) / Math.max(tot.runs, 1)).toFixed(1)} per run on average`)}${kpi("CPU minutes", n0(tot.cpu * 60), "runner time × vCPUs")}${kpi("CI USD", usd(tot.hosted + tot.provider + tot.self), [`GitHub ${usd(tot.hosted)}`, tot.provider ? `providers ${usd(tot.provider)}` : "", `self-hosted ${usd(tot.self)}`].filter(Boolean).join(" · "))}${kpi("Failed or cancelled", usd(tot.waste), pct(tot.waste, tot.hosted + tot.provider + tot.self) + " of CI cost")}</div>
+      <div class="row" style="margin-top:6mm"><div class="col compact">${table(["Week", "Runs", "Wall min", "Runner min", "CPU min", "GitHub USD", ...(tot.provider ? ["Provider USD"] : []), "Self-hosted USD"], ciModel.byWeek.map((r) => [short(r.key), n0(r.runs), n0(r.wallHours * 60), n0(r.runnerHours * 60), n0(r.cpuHours * 60), usd(r.hostedUsd, 2), ...(tot.provider ? [usd(r.providerUsd, 2)] : []), usd(r.selfHostedUsd, 2)]), [1, 2, 3, 4, 5, 6, 7])}</div>
+      <div class="col compact">${table(["Runner class", "Runner min", "CPU min", "USD"], ciModel.byClass.slice(0, 7).map((r) => [r.key, n0(r.runnerHours * 60), n0(r.cpuHours * 60), usd(r.hostedUsd + r.providerUsd + r.selfHostedUsd, 2)]), [1, 2, 3])}
+      <p style="margin-top:3mm;font-size:9pt">GitHub-hosted jobs at list price per minute, each rounded up to a whole minute${billed?.g ? `; GitHub's billing for the same months: ${usd(billed.g, 2)} list, ${usd(billed.n ?? 0, 2)} billed after included minutes` : ""}. Self-hosted: ${ciModel.fleetUsd ? `the fleet's ${usd(ciModel.fleetUsd)} spread over CPU minutes` : "no fleet price declared"}${ciModel.idleUsd != null ? `, ${usd(ciModel.idleUsd)} idle capacity, ${(100 * (ciModel.cpuUtilization ?? 0)).toFixed(0)}% CPU utilization` : ""}.${ciModel.assumed ? " Runner vCPUs are defaults; declare runner classes for exact CPU minutes." : ""}${tot.unpriced ? ` ${n0(tot.unpriced * 60)} runner minutes on third-party runners have no price yet; declare their class price.` : ""} Third-party runner providers bill separately from GitHub.</p></div></div>`);
+  }
+
+  const sv = runs && o.savings ? ciSavings(db, repo, o.from, o.to, o.savings) : null;
+  if (sv) {
+    const x = (v: number) => (v / sv.ownUsd).toFixed(0) + "×", month = 365 / 12 / sv.days;
+    page("CI savings", `Our CI server cost ${usd(sv.ownUsd)}; GitHub would have charged ${usd(sv.floor)} or more`, `<p class="lead">${short(sv.from)} to ${short(new Date(Date.parse(sv.to) - 864e5).toISOString())}: ${n0(sv.minutes)} runner minutes in ${n0(sv.jobs)} jobs on one server of ${sv.vcpus} vCPUs at ${usd(sv.usdMonth)} a month. The same jobs at GitHub's list price per minute, each rounded up to a whole minute:</p>
+      <div class="row"><div class="col">${hbar([{ label: "Our server", v: sv.ownUsd, c: VER }, { label: "GitHub, all on 2 cores", v: sv.floor, c: INK }, { label: "GitHub, size jobs ask for", v: sv.requested, c: INK }, { label: "GitHub, same size as ours", v: sv.sameSize, c: INK }], (v) => usd(v))}</div>
+      <div class="col"><div class="kpis flat">${kpi("Saved per month, at least", usd((sv.floor - sv.ownUsd) * month), `${x(sv.floor)} our cost`)}${kpi("By the size jobs ask for", usd((sv.requested - sv.ownUsd) * month), `${x(sv.requested)} our cost`)}</div></div></div>
+      <div class="compact" style="margin-top:4mm">${table(["Runner", "Count", "vCPU / RAM", "Share of server", "Minutes", "Job P50 / avg", "Ours per min, by share", "Ours per min, effective", "GitHub per min", "Our cost", "GitHub cost"], sv.classes.map((c) => [c.key, n0(c.runners), `${c.vcpus} / ${c.memGb ?? "?"} GB`, (100 * c.share).toFixed(1) + "%", n0(c.minutes), `${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min`, usd(c.usdPerMinFull, 5), usd(c.usdPerMinEffective, 5), `${usd(c.githubUsdPerMin, 3)} (${c.github})`, usd(c.ownUsd, 2), usd(c.githubUsd)]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])}</div>
+      <p style="margin-top:3mm;font-size:9pt">An estimate, not a bill: jobs come from ${n0(sv.sampledRuns)} sampled runs (±${usd(sv.margin)} on the size jobs ask for, 95%) and are assumed to take as long on GitHub. By share: each vCPU sold once, never idle. Effective: the price over the vCPU minutes assigned to jobs, ${(100 * sv.used).toFixed(0)}% of the server because runner limits overlap. Per month assumes this pace. Server administration is not included, and GitHub's included usage is not deducted.${sv.excludedMinutes ? ` ${n0(sv.excludedMinutes)} minutes of jobs that only wait are not charged on GitHub's side.` : ""}${sv.unsampledDays.length ? ` No job detail for ${sv.unsampledDays.map(short).join(", ")}: estimated from the rest of the week.` : ""}</p>`);
   }
 
   if (runs) {
@@ -295,7 +306,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       ["Cost", "Tokens × published list prices: API-equivalent, not a subscription bill. Reasoning tokens are part of output."],
       ["Outcomes", `GitHub pull requests and merge-queue events as of ${day(lastDay)}. Promotion PRs are not changes.`],
       ["CI", "Every workflow run; jobs from a deterministic sample of runs."],
-    ])}</div><div class="col"><h2>Limits</h2><p>${n0(out.unpriced)} calls from models without a published price are excluded from dollar figures, not counted as zero. Session matches are approximate for long sessions that touch several PRs. Open PRs may still merge. Runner hours are estimates.</p>
+    ])}</div><div class="col"><h2>Limits</h2><p>${n0(out.unpriced)} calls from models without a published price are excluded from dollar figures, not counted as zero. Session matches are approximate for long sessions that touch several PRs. Open PRs may still merge. Runner minutes are estimates.</p>
     <h2>Reproduce</h2><p>Open source: github.com/Xipher-Labs/yamazumi. This report contains aggregates only; raw logs stay on the machine that produced them.</p></div></div>`);
 
   const blocks = [0, 1, 0, 0, 0, 2, 2, 0, 2, 2, 2, 0, 2, 2, 2, 2].map((k) => `<i class="${["e", "v", ""][k]}"></i>`).join("");

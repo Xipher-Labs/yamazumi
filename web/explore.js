@@ -5,7 +5,7 @@
   let D = window.yzExplore;
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const M = () => Object.fromEntries(D.metrics.map((m) => [m.key, m]));
-  const fmt = (u, v) => (v == null ? "no data" : u === "usd" ? "$" + v.toLocaleString("en-US", { minimumFractionDigits: v < 100 ? 2 : 0, maximumFractionDigits: v < 100 ? 2 : 0 }) : u === "pct" ? (100 * v).toFixed(1) + "%" : u === "h" ? (v < 48 ? v.toFixed(1) + " h" : (v / 24).toFixed(1) + " days") : v.toFixed(1));
+  const fmt = (u, v) => (v == null ? "no data" : u === "usd" ? "$" + v.toLocaleString("en-US", { minimumFractionDigits: v < 100 ? 2 : 0, maximumFractionDigits: v < 100 ? 2 : 0 }) : u === "pct" ? (100 * v).toFixed(1) + "%" : u === "min" ? Math.round(v).toLocaleString("en-US") + " min" : u === "h" ? (v < 48 ? v.toFixed(1) + " h" : (v / 24).toFixed(1) + " days") : v.toFixed(1));
   const date = (d, o) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC", ...o });
   const lastDay = (p) => new Date(Date.parse(p.to) - 864e5).toISOString().slice(0, 10);
   const monthName = (p) => date(p.from, { month: "long", day: undefined, year: "numeric" });
@@ -72,7 +72,7 @@
 
   const scale = (m) => (m.unit === "pct" ? 100 : 1);
   function rulesTable() {
-    $("#rulebody").innerHTML = D.metrics.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.better === "up" ? "at least" : "at most"} <input type="number" step="any" min="0" data-k="${m.key}" aria-label="Limit for ${esc(m.label)}" value="${rules[m.key] == null || rules[m.key] === "" ? "" : +(rules[m.key] * scale(m)).toFixed(4)}"> ${{ usd: "USD", pct: "%", h: "hours", n: "" }[m.unit]}</td><td data-hits="${m.key}"></td></tr>`).join("");
+    $("#rulebody").innerHTML = D.metrics.map((m) => `<tr><td>${esc(m.label)}</td><td>${m.better === "up" ? "at least" : "at most"} <input type="number" step="any" min="0" data-k="${m.key}" aria-label="Limit for ${esc(m.label)}" value="${rules[m.key] == null || rules[m.key] === "" ? "" : +(rules[m.key] * scale(m)).toFixed(4)}"> ${{ usd: "USD", pct: "%", h: "hours", min: "minutes", n: "" }[m.unit]}</td><td data-hits="${m.key}"></td></tr>`).join("");
     $("#rulebody").querySelectorAll("input").forEach((i) => i.addEventListener("input", () => {
       const m = M()[i.dataset.k]; rules[m.key] = i.value === "" ? "" : +i.value / scale(m);
       try { localStorage.setItem(store, JSON.stringify(rules)); } catch { /* storage blocked */ }
@@ -91,6 +91,15 @@
   function saveRules() {
     const out = { days: 7, rules: D.metrics.filter((m) => m.alert && rule(m)).map((m) => ({ metric: m.alert, ...rule(m) })) };
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2) + "\n"], { type: "application/json" })); a.download = "alerts.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  function savings() {
+    const s = D.savings; $("#savings").hidden = !s; if (!s) return;
+    const n = (v) => Math.round(v).toLocaleString("en-US"), k = $("#svsize").value, month = 365 / 12 / s.days, $$ = (v) => "$" + n(v);
+    $("#svlead").textContent = `${span(s)}: ${n(s.minutes)} runner minutes in ${n(s.jobs)} jobs, on one server of ${s.vcpus} vCPUs that costs ${$$(s.usdMonth)} a month.`;
+    $("#svsum").textContent = `Our server cost ${$$(s.ownUsd)} in this period. GitHub would have charged ${$$(s[k])}, ${(s[k] / s.ownUsd).toFixed(0)} times as much: ${$$((s[k] - s.ownUsd) * month)} saved per month at this pace.`;
+    $("#svrows").innerHTML = s.classes.map((c) => `<tr><td>${esc(c.key)}</td><td class="r">${c.runners}</td><td class="r">${c.vcpus} / ${c.memGb ?? "?"} GB</td><td class="r">${(100 * c.share).toFixed(1)}%</td><td class="r">${n(c.minutes)}</td><td class="r">${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min</td><td class="r">$${c.usdPerMinFull.toFixed(5)}</td><td class="r">$${c.usdPerMinEffective.toFixed(5)}</td><td class="r">$${c.githubUsdPerMin.toFixed(3)}</td></tr>`).join("");
+    $("#svnote").textContent = `An estimate, not a bill. Jobs come from ${n(s.sampledRuns)} sampled runs (±${$$(s.margin)} on the size jobs ask for, 95%), priced at GitHub's list price with each job rounded up to a whole minute, and assumed to take as long there. Server administration is not included; GitHub's included usage is not deducted.${s.unsampledDays.length ? ` No job detail for ${s.unsampledDays.map((d) => date(d)).join(", ")}: estimated from the rest of the week.` : ""}`;
   }
 
   let open = null;
@@ -141,7 +150,7 @@
     const f = D.months[0], l = D.months.at(-1);
     $("#title").textContent = D.title; $("#range").textContent = `${date(f.from, { year: "numeric" })} to ${date(lastDay(l), { year: "numeric" })}. Costs are API list prices, not a subscription bill.${D.demo ? " Synthetic demo data." : ""}`;
     $("#metric").innerHTML = D.metrics.map((m) => `<option value="${m.key}">${esc(m.label)}</option>`).join("");
-    cards(); big(); compare(); rulesTable(); changes();
+    cards(); big(); compare(); savings(); rulesTable(); changes();
   }
   $("#metric").addEventListener("change", (e) => { S.metric = e.target.value; keep(); big(); });
   $("#a").addEventListener("change", (e) => { S.a = e.target.value; keep(); compare(); });
@@ -150,6 +159,7 @@
   $("#q").addEventListener("input", (e) => { S.q = e.target.value; keep(); changes(); });
   $("#clear").addEventListener("click", () => { for (const k of ["pick", "q", "tier", "area", "executor", "status"]) S[k] = ""; keep(); changes(); });
   document.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => { S.sort = b.dataset.sort; keep(); changes(); }));
+  $("#svsize").addEventListener("change", savings);
   $("#save").addEventListener("click", saveRules);
   $("#reset").addEventListener("click", () => { rules = { ...D.rules }; try { localStorage.removeItem(store); } catch { /* storage blocked */ } rulesTable(); cards(); big(); });
   let t; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(() => { big(); changes(); }, 150); });

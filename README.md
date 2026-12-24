@@ -75,6 +75,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 |---|---|
 | `breakdown --by tier,area,executor,size,team` | Cost per change by any dimension, with weekly P50/P90/P99 |
 | `ci-cost` | CI wall-clock, runner and CPU hours, and dollars by week, runner class and workflow |
+| `ci-savings` | Self-hosted CI against GitHub-hosted: share of the server, price per minute and cost of each runner class, and what GitHub would have charged |
 | `ci-capacity` | Self-hosted sizing: runners, busy runners, occupancy, vCPU demand, cost per busy runner-hour |
 | `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
 | `months [--months 3]` | Calendar months side by side, with how much agent data each month has |

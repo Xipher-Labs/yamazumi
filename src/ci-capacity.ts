@@ -14,7 +14,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { runnerClassifier, sampleScale, type RunnerClass } from "./ci-cost.ts";
 
-export type HostSpec = { match: string; vcpus?: number; runners?: number; usd_month?: number; note?: string };
+export type HostSpec = { match: string; from?: string; vcpus?: number; runners?: number; usd_month?: number; note?: string };
 export type HostCapacity = {
   host: string; pools: string[]; runnersObserved: number; runnersDeclared: number | null; vcpus: number | null;
   activeFrom: string; activeTo: string; days: number; jobs: number; runnerHours: number; cpuHours: number;

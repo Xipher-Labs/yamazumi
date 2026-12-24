@@ -5,6 +5,17 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `ci-savings`: what a self-hosted CI server costs per minute of each runner class, and what
+  GitHub-hosted runners would have charged for the same jobs, in three sizes. Also a "CI savings"
+  report page, a section of the interactive report and the `ci_savings` MCP tool. Declare the
+  server (`hosts`, with `from`), the vCPUs of each runner class (`classes`, with `name` and
+  `mem_gb`), and optionally what each label asks for (`requests`) and jobs that only wait
+  (`exclude_jobs`) in `ci-fleet.json`.
+- `collect:ci` reads job details six runs at a time.
+- CI time is shown in minutes instead of hours, with minutes per run and per merged change.
+- **Metric change:** self-hosted jobs cancelled before a runner took them no longer count as
+  runner time. Earlier reports overstated runner hours, CPU hours and the share of self-hosted
+  cost that went to those jobs. A hosted job of exactly N minutes is billed N, not sometimes N + 1.
 - `ci-capacity`: self-hosted sizing per host (runners, busy runners, occupancy, vCPU demand,
   cost per busy runner-hour and per CPU-hour, runners and vCPUs needed at P95, jobs never
   picked up). Also a "CI capacity" report page and the `ci_capacity` MCP tool.

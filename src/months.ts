@@ -18,7 +18,7 @@ export type MonthRow = {
   queueEntries: number; queueYield: number | null;
   agentUsd: number; perMergedUsd: number | null; p50Usd: number | null; p90Usd: number | null; p99Usd: number | null;
   notMergedShare: number | null; coverage: number | null; // merged changes with any attributed agent spend
-  ciRuns: number; ciRunnerHours: number; ciUsd: number; ciPerMergedUsd: number | null; ciFailedShare: number | null; ciCancelledShare: number | null;
+  ciRuns: number; ciRunnerHours: number; ciMinPerRun: number | null; ciMinPerMerged: number | null; ciUsd: number; ciPerMergedUsd: number | null; ciFailedShare: number | null; ciCancelledShare: number | null;
   ciCovered: boolean; // CI runs were collected for the whole month
 };
 
@@ -104,7 +104,7 @@ export function periodRows(db: DatabaseSync, repo: string, prices: string, perio
       p50Usd: q(xs, 0.5), p90Usd: q(xs, 0.9), p99Usd: q(xs, 0.99),
       notMergedShare: out.total ? (out.total - mergedSpend) / out.total : null,
       coverage: changes.length ? changes.filter((c) => c.agent_usd > 0).length / changes.length : null,
-      ciRuns: concl.n ?? 0, ciRunnerHours, ciUsd, ciPerMergedUsd: merged.length ? ciUsd / merged.length : null,
+      ciRuns: concl.n ?? 0, ciRunnerHours, ciMinPerRun: concl.n && ciRunnerHours ? (ciRunnerHours * 60) / concl.n : null, ciMinPerMerged: merged.length && ciRunnerHours ? (ciRunnerHours * 60) / merged.length : null, ciUsd, ciPerMergedUsd: merged.length ? ciUsd / merged.length : null,
       ciFailedShare: concl.n ? concl.f / concl.n : null, ciCancelledShare: concl.n ? concl.c / concl.n : null, ciCovered,
     };
   });
@@ -133,7 +133,9 @@ export function monthTable(rows: MonthRow[]): { head: string[]; body: [string, .
       line("Cost per change P50 / P90 / P99", (r) => `${usd(r.p50Usd)} / ${usd(r.p90Usd)} / ${usd(r.p99Usd)}`),
       line("Spend that did not merge", (r) => pct(r.notMergedShare)),
       line("CI runs", (r) => n0(r.ciRuns) + (r.ciCovered ? "" : " (partial)")),
-      line("CI runner hours", (r) => n0(r.ciRunnerHours)),
+      line("CI runner minutes", (r) => n0(r.ciRunnerHours * 60)),
+      line("CI minutes per run, average", (r) => (r.ciMinPerRun == null ? "–" : r.ciMinPerRun.toFixed(1))),
+      line("CI minutes per merged change", (r) => (r.ciMinPerMerged == null ? "–" : n0(r.ciMinPerMerged))),
       line("CI failed / cancelled runs", (r) => `${pct(r.ciFailedShare)} / ${pct(r.ciCancelledShare)}`),
       line("CI cost", (r) => usd(r.ciUsd)),
       line("CI cost per merged change", (r) => usd(r.ciPerMergedUsd)),

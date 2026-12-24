@@ -21,6 +21,8 @@ export type RunnerClass = {
   pattern?: string;          // regular expression; a first capture group, if any, is the vCPU count
   kind?: RunnerKind; provider?: string; hosted?: boolean; // hosted: true is the same as kind "github"
   vcpus?: number; usd_per_minute?: number; usd_per_vcpu_minute?: number;
+  name?: string;             // how reports call the class (default: its match or pattern)
+  mem_gb?: number;           // memory limit, for reference
   billing?: "minute" | "second"; // rounding of each job; GitHub bills started minutes
   note?: string;
 };
@@ -70,7 +72,7 @@ export function runnerClassifier(cfgClasses: RunnerClass[] = []): (labels: strin
         if (!m) continue;
         const kind: RunnerKind = c.kind ?? (c.hosted ? "github" : "self-hosted");
         const vcpus = c.vcpus ?? (m[1] ? Number(m[1]) : undefined);
-        const key = kind === "provider" ? `${c.provider ?? "provider"} ${vcpus ? vcpus + " vCPU" : ""}`.trim() : c.match ?? (kind === "github" ? l : c.pattern!);
+        const key = kind === "provider" ? `${c.provider ?? "provider"} ${vcpus ? vcpus + " vCPU" : ""}`.trim() : c.name ?? c.match ?? (kind === "github" ? l : c.pattern!);
         return { ...c, kind, vcpus, key };
       }
     }
@@ -78,7 +80,7 @@ export function runnerClassifier(cfgClasses: RunnerClass[] = []): (labels: strin
   };
 }
 
-const weekOf = (d: string) => { const t = new Date(d.slice(0, 10) + "T00:00:00Z"); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
+export const weekOf = (d: string) => { const t = new Date(d.slice(0, 10) + "T00:00:00Z"); return new Date(t.getTime() - ((t.getUTCDay() + 6) % 7) * 864e5).toISOString().slice(0, 10); };
 
 /** Runs / sampled runs per workflow and week, so periods sampled at different rates (a backfill
  *  at 1 in 50 next to daily collection at 1 in 10) each scale by their own rate. A week with no
@@ -103,8 +105,9 @@ export function ciCost(db: DatabaseSync, repo: string, from: string, to: string,
   const period = (d: string) => periods.find((p) => d >= p.from && (!p.to || d < p.to));
 
   const jobs = db.prepare(`SELECT r.run_id, r.workflow, r.conclusion run_conclusion, substr(r.created_at, 1, 10) d, j.labels, j.runner_name, j.hosted,
-      max(0, (julianday(j.completed_at) - julianday(j.started_at)) * 1440) m
-    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at >= ? AND r.created_at < ? AND j.started_at IS NOT NULL`).all(repo, from, to) as any[];
+      max(0, round((julianday(j.completed_at) - julianday(j.started_at)) * 86400) / 60) m
+    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at >= ? AND r.created_at < ? AND j.started_at IS NOT NULL
+      AND NOT (j.hosted = 0 AND coalesce(j.runner_name, '') = '')`).all(repo, from, to) as any[]; // cancelled while queued: no runner ever took it
   const { runCount, scaleOf } = sampleScale(db, repo, from, to);
 
   // Self-hosted CPU minutes per day (scaled), to spread each day's fleet cost.
@@ -190,8 +193,8 @@ const money = (x: number) => "USD " + x.toLocaleString("en-US", { minimumFractio
 const h = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 0 });
 
 export function ciCostMarkdown(c: CiCost): string {
-  const t = (rows: CiCostRow[], name: string) => [`| ${name} | Runs | Wall-clock h | Runner h | CPU h | GitHub-hosted USD | Provider USD | Self-hosted USD | Failed USD | Cancelled USD | Unpriced h |`, "|---|---|---|---|---|---|---|---|---|---|---|",
-    ...rows.map((r) => `| ${r.key} | ${r.runs ? h(r.runs) : "–"} | ${r.wallHours ? h(r.wallHours) : "–"} | ${h(r.runnerHours)} | ${h(r.cpuHours)} | ${money(r.hostedUsd)} | ${money(r.providerUsd)} | ${money(r.selfHostedUsd)} | ${money(r.failedUsd)} | ${money(r.cancelledUsd)} | ${r.unpricedHours ? h(r.unpricedHours) : "–"} |`)].join("\n");
+  const t = (rows: CiCostRow[], name: string) => [`| ${name} | Runs | Wall-clock min | Runner min | CPU min | GitHub-hosted USD | Provider USD | Self-hosted USD | Failed USD | Cancelled USD | Unpriced min |`, "|---|---|---|---|---|---|---|---|---|---|---|",
+    ...rows.map((r) => `| ${r.key} | ${r.runs ? h(r.runs) : "–"} | ${r.wallHours ? h(r.wallHours * 60) : "–"} | ${h(r.runnerHours * 60)} | ${h(r.cpuHours * 60)} | ${money(r.hostedUsd)} | ${money(r.providerUsd)} | ${money(r.selfHostedUsd)} | ${money(r.failedUsd)} | ${money(r.cancelledUsd)} | ${r.unpricedHours ? h(r.unpricedHours * 60) : "–"} |`)].join("\n");
   return [`${c.runs.toLocaleString("en-US")} runs; jobs read for ${c.sampled.toLocaleString("en-US")} of them and scaled per workflow.`,
     `Self-hosted fleet cost in the period: ${money(c.fleetUsd)}${c.idleUsd != null ? `, of which idle capacity ${money(c.idleUsd)}; CPU utilization ${((c.cpuUtilization ?? 0) * 100).toFixed(1)}%` : " (fully spread over the CPU minutes used; declare the fleet's vCPUs to see idle capacity)"}.`,
     c.assumed ? "Runner classes use defaults (self-hosted = 1 vCPU); declare \"classes\" in ci-fleet.json for real vCPU counts." : "", "",

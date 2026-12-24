@@ -18,7 +18,37 @@
       "runners": 50,
       "vcpus": 32,
       "usd_month": 250,
-      "note": "one bare-metal host; runner names ci-host-1-<pool><n>"
+      "note": "one bare-metal host; runner names ci-host-1-<pool><n>",
+      "from": "2026-02-01"
     }
+  ],
+  "classes": [
+    {
+      "name": "heavy",
+      "pattern": "^ci-host-1-h\\d+$",
+      "kind": "self-hosted",
+      "vcpus": 4,
+      "mem_gb": 16
+    },
+    {
+      "name": "small",
+      "pattern": "^ci-host-1-s\\d+$",
+      "kind": "self-hosted",
+      "vcpus": 2,
+      "mem_gb": 4
+    }
+  ],
+  "requests": [
+    {
+      "match": "cap-heavy",
+      "vcpus": 4
+    },
+    {
+      "match": "cap-small",
+      "vcpus": 2
+    }
+  ],
+  "exclude_jobs": [
+    "Cancel remaining jobs"
   ]
 }

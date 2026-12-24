@@ -12,6 +12,7 @@ import { compare, cutAfterPrs } from "./compare.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
+import { ciSavings, ciSavingsMarkdown, type SavingsConfig } from "./ci-savings.ts";
 import { ciCapacity, ciCapacityMarkdown, type HostSpec } from "./ci-capacity.ts";
 import { monthRows, monthsBack, monthsMarkdown } from "./months.ts";
 import { monthlyTrend } from "./dataroom.ts";
@@ -19,7 +20,7 @@ import { queueHealth, queueMarkdown } from "./queue.ts";
 import { alertText, DEFAULT_RULES, evaluate, metricsFor } from "./alerts.ts";
 
 const VERSIONS = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; hosts?: HostSpec[]; teams: Teams; version: string };
+type Ctx = { db: DatabaseSync; repo?: string; prices: string; fleet: FleetPeriod[]; classes: RunnerClass[]; hosts?: HostSpec[]; savings?: SavingsConfig; teams: Teams; version: string };
 type Tool = { name: string; title: string; description: string; inputSchema: object; run: (a: any, c: Ctx) => { text: string; data?: unknown } };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
@@ -73,6 +74,12 @@ const TOOLS: Tool[] = [
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => { const { from, to } = span(a); const m = ciCost(c.db, repoOf(a, c), from, to, { periods: c.fleet, classes: c.classes });
       return { text: ciCostMarkdown(m), data: { runs: m.runs, fleetUsd: m.fleetUsd, idleUsd: m.idleUsd, cpuUtilization: m.cpuUtilization, byWeek: m.byWeek, byClass: m.byClass, byWorkflow: m.byWorkflow.slice(0, 20) } }; },
+  },
+  {
+    name: "ci_savings", title: "Self-hosted CI against GitHub-hosted",
+    description: "What a self-hosted CI server costs per minute of each runner class (its share of the server's vCPUs and price), and what GitHub-hosted runners would have charged for the same jobs at list price, in three sizes: every job on 2 cores (floor), the size each job asks for, and the size of the runner it used. An estimate, not a bill.",
+    inputSchema: { type: "object", properties: { ...repoProp, ...window } },
+    run: (a, c) => { const { from, to } = span(a); const m = ciSavings(c.db, repoOf(a, c), from, to, c.savings ?? {}); return { text: ciSavingsMarkdown(m), data: m ?? {} }; },
   },
   {
     name: "ci_capacity", title: "Self-hosted runner sizing",

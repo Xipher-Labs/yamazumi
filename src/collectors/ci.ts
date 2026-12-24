@@ -8,7 +8,10 @@
 // The collector stops before the token's remaining quota drops under --reserve, so a shared
 // token keeps room for the people and agents that also use it.
 import type { DatabaseSync } from "node:sqlite";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
 
 type Opts = { since: string; jobSample: number; reserve: number; log?: (s: string) => void };
 
@@ -30,7 +33,7 @@ async function rest(path: string, reserve: number): Promise<any> {
         if (!res.ok) throw new Error(`GitHub ${res.status} ${path}: ${(await res.text()).slice(0, 200)}`);
         return await res.json();
       }
-      const out = execFileSync("gh", ["api", "-i", path], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: 60_000 });
+      const { stdout: out } = await run("gh", ["api", "-i", path], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: 60_000 });
       const split = out.indexOf("\r\n\r\n") >= 0 ? out.indexOf("\r\n\r\n") : out.indexOf("\n\n");
       const m = /x-ratelimit-remaining:\s*(\d+)/i.exec(out.slice(0, split));
       if (m) remaining = Number(m[1]);
@@ -65,9 +68,6 @@ export async function collectCi(db: DatabaseSync, repo: string, o: Opts) {
     ON CONFLICT(repo,run_id) DO UPDATE SET attempt=excluded.attempt, status=excluded.status,
       conclusion=excluded.conclusion, started_at=excluded.started_at, updated_at=excluded.updated_at,
       jobs_sampled=CASE WHEN excluded.attempt > ci_runs.attempt THEN 0 ELSE ci_runs.jobs_sampled END`);
-  const upJob = db.prepare(`INSERT OR REPLACE INTO ci_jobs
-    (repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
   const doneDay = db.prepare("SELECT 1 FROM ci_days WHERE repo=? AND day=?");
   const markDay = db.prepare("INSERT OR REPLACE INTO ci_days(repo,day,runs) VALUES (?,?,?)");
   // A day is final two days after it ends: by then its runs have finished or been abandoned.
@@ -104,30 +104,45 @@ export async function collectCi(db: DatabaseSync, repo: string, o: Opts) {
       log(`[ci] ${day}: ${n} runs (quota ${remaining})`);
     }
 
-    const pending = db.prepare(`SELECT run_id FROM ci_runs WHERE repo=? AND jobs_sampled=0 AND status='completed'
-      AND run_id % ? = 0 AND created_at >= ? ORDER BY run_id DESC`).all(repo, o.jobSample, o.since) as { run_id: number }[];
-    const mark = db.prepare("UPDATE ci_runs SET jobs_sampled=1 WHERE repo=? AND run_id=?");
-    let k = 0;
-    for (const { run_id } of pending) {
-      const j = await rest(`repos/${repo}/actions/runs/${run_id}/jobs?filter=all&per_page=100`, o.reserve);
-      db.exec("BEGIN");
-      for (const x of j.jobs) {
-        const labels: string[] = x.labels ?? [];
-        const hosted = x.runner_name == null ? null : labels.includes("self-hosted") ? 0 : x.runner_group_name === "GitHub Actions" ? 1 : 0;
-        upJob.run(repo, x.id, run_id, x.run_attempt, x.name, x.conclusion, x.created_at, x.started_at, x.completed_at,
-          x.runner_name, x.runner_group_name, hosted, JSON.stringify(labels));
-      }
-      mark.run(repo, run_id);
-      db.exec("COMMIT");
-      if (++k % 100 === 0) log(`[ci] jobs for ${k}/${pending.length} sampled runs (quota ${remaining})`);
-    }
-    log(`[ci] jobs for ${k} sampled runs (1 in ${o.jobSample})`);
+    await collectJobs(db, repo, o);
   } catch (e) {
     if (db.isTransaction) db.exec("ROLLBACK");
     if (!(e instanceof QuotaReserve)) throw e;
     log(`[ci] stopped: ${e.message}. Run again later to continue.`);
   }
 }
+
+/** Jobs of 1 completed run in `jobSample`, newest first, six requests at a time. */
+export async function collectJobs(db: DatabaseSync, repo: string, o: Opts & { until?: string }) {
+  const log = o.log ?? console.error;
+  const upJob = db.prepare(`INSERT OR REPLACE INTO ci_jobs
+    (repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  const pending = db.prepare(`SELECT run_id FROM ci_runs WHERE repo=? AND jobs_sampled=0 AND status='completed'
+    AND run_id % ? = 0 AND created_at >= ? AND created_at < ? ORDER BY run_id DESC`).all(repo, o.jobSample, o.since, o.until ?? "9999") as { run_id: number }[];
+  const mark = db.prepare("UPDATE ci_runs SET jobs_sampled=1 WHERE repo=? AND run_id=?");
+  let k = 0;
+  for (let i = 0; i < pending.length; i += 6) {
+    const got = await Promise.allSettled(pending.slice(i, i + 6).map(async ({ run_id }) => ({ run_id, jobs: (await rest(`repos/${repo}/actions/runs/${run_id}/jobs?filter=all&per_page=100`, o.reserve)).jobs })));
+    db.exec("BEGIN");
+    for (const r of got) {
+      if (r.status === "rejected") continue;
+      for (const x of r.value.jobs) {
+        const labels: string[] = x.labels ?? [];
+        const hosted = x.runner_name == null ? null : labels.includes("self-hosted") ? 0 : x.runner_group_name === "GitHub Actions" ? 1 : 0;
+        upJob.run(repo, x.id, r.value.run_id, x.run_attempt, x.name, x.conclusion, x.created_at, x.started_at, x.completed_at,
+          x.runner_name, x.runner_group_name, hosted, JSON.stringify(labels));
+      }
+      mark.run(repo, r.value.run_id); k++;
+    }
+    db.exec("COMMIT");
+    const failed = got.find((r) => r.status === "rejected"); // what arrived is saved first
+    if (failed) throw (failed as PromiseRejectedResult).reason;
+    if (Math.floor(k / 100) > Math.floor((k - got.length) / 100)) log(`[ci] jobs for ${k}/${pending.length} sampled runs (quota ${remaining})`);
+  }
+  log(`[ci] jobs for ${k} sampled runs (1 in ${o.jobSample})`);
+}
+
 
 /** Billed usage for the repo owner's organization. Needs a token that can read org billing. */
 export async function collectBilling(db: DatabaseSync, repo: string, log = console.error) {
