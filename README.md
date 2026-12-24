@@ -43,6 +43,9 @@ delivery system, never a person: there are no individual rankings.
   runner-hour, and how many runners and vCPUs keep P95 at 80%.
 - **Month by month.** The last months side by side, with each month's agent-data coverage so a
   month whose session logs are gone is not read as cheap.
+- **Interactive report.** Each month with its weeks inside, any two periods side by side, limits
+  you set that mark the weeks breaking them, and every change behind the numbers. It is one HTML
+  file, or a live page that redraws when new data is collected.
 - **Reports for people.** A local dashboard (`yamazumi up`), a print-ready PDF report, Markdown,
   and optional Grafana dashboards over Apache DevLake.
 
@@ -58,7 +61,8 @@ npm install -g yamazumi             # or prefix any command with: npx yamazumi
 cd your-repo
 yamazumi init                       # detects the repo, GitHub access and agent logs
 yamazumi up                         # collect, attribute, check, then open the dashboard
-                                    # on http://127.0.0.1:8788 (full report at /report,
+                                    # on http://127.0.0.1:8788 (months and weeks at
+                                    # /explore, full report at /report,
                                     # /report?days=90, /report.pdf); refreshes every 30 min
 yamazumi explain --pr 123           # why one change cost what it cost
 yamazumi months                     # the last three months side by side
@@ -79,6 +83,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 | `check` | Attribution invariants and anomaly detectors |
 | `alerts [--send]` | Threshold rules over the last days, optionally posted to a webhook |
 | `report --html r.html --pdf r.pdf` | Print-ready report |
+| `report --interactive e.html [--anonymous]` | Interactive report in one file. It contains PR titles and numbers; `--anonymous` leaves them out |
 | `export:dataroom --out dir` | Verifiable data-room bundle |
 | `mcp` | MCP server for Claude Code, Codex, Cursor |
 

@@ -37,6 +37,8 @@
     "config/prices.json",
     "config/ci-fleet.example.json",
     "web/Yamazumi.html",
+    "web/explore.js",
+    "web/explore.css",
     "deploy/sql",
     "deploy/docker-compose.yml",
     "deploy/otel-collector.yaml",

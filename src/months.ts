@@ -7,7 +7,7 @@
 // spend. A month whose coverage is low compares delivery and CI, not cost per change.
 import type { DatabaseSync } from "node:sqlite";
 import { outcomes, sumOf } from "./outcomes.ts";
-import { changeDetails } from "./breakdown.ts";
+import { changeDetails, type ChangeDetail } from "./breakdown.ts";
 import { ciCost, type RunnerClass } from "./ci-cost.ts";
 import type { FleetPeriod } from "./report.ts";
 
@@ -68,7 +68,7 @@ export function halfMonthsBack(n: number, until = new Date(Date.now() + 864e5).t
 }
 
 /** Any list of periods side by side (`month` holds the period's label). */
-export function periodRows(db: DatabaseSync, repo: string, prices: string, periods: Period[], o: { fleet?: FleetPeriod[]; classes?: RunnerClass[]; until?: string } = {}): MonthRow[] {
+export function periodRows(db: DatabaseSync, repo: string, prices: string, periods: Period[], o: { fleet?: FleetPeriod[]; classes?: RunnerClass[]; until?: string; changes?: ChangeDetail[] } = {}): MonthRow[] {
   const until = o.until ?? new Date(Date.now() + 864e5).toISOString().slice(0, 10);
   const promo = `(coalesce(head_ref, '') LIKE 'release/%' OR coalesce(head_ref, '') IN (SELECT DISTINCT base_ref FROM prs WHERE repo=$repo AND base_ref IS NOT NULL))`;
   const ciDays = new Set((db.prepare("SELECT day FROM ci_days WHERE repo=?").all(repo) as any[]).map((r) => r.day));
@@ -83,7 +83,8 @@ export function periodRows(db: DatabaseSync, repo: string, prices: string, perio
 
     const out = outcomes(db, repo, prices, from, to);
     const mergedSpend = sumOf(out, ":merged");
-    const changes = changeDetails(db, repo, prices, { from, to, fleet: o.fleet, classes: o.classes });
+    // Many periods share one pass over the ledger when the caller hands in every change.
+    const changes = o.changes ? o.changes.filter((c) => c.date >= from && c.date < to) : changeDetails(db, repo, prices, { from, to, fleet: o.fleet, classes: o.classes });
     const xs = changes.filter((c) => c.status !== "discarded").map((c) => c.agent_usd);
 
     const ci = ciCost(db, repo, from, to, { periods: o.fleet, classes: o.classes });

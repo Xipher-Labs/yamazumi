@@ -11,6 +11,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { outcomes, sumOf } from "./outcomes.ts";
 import { changeDetails } from "./breakdown.ts";
+import { periodRows } from "./months.ts";
 import { runChecks } from "./checks.ts";
 import type { FleetPeriod } from "./report.ts";
 import type { RunnerClass } from "./ci-cost.ts";
@@ -23,6 +24,9 @@ export const METRICS = {
   overhead: "Overhead (total ÷ direct spend)",
   ci_failed_share: "Share of CI runs that failed",
   queue_yield: "Merge-queue yield (merges ÷ entries)",
+  ci_cancelled_share: "Share of CI runs that were cancelled",
+  merged_per_day: "Pull requests merged per day",
+  lead_time_p50_hours: "P50 hours from opening to merging a pull request",
   invariant_failures: "Attribution invariants failing",
 } as const;
 export type Metric = keyof typeof METRICS;
@@ -35,14 +39,18 @@ export function metricsFor(db: DatabaseSync, repo: string, prices: string, from:
   const direct = sumOf(out, "direct:"), merged = sumOf(out, ":merged");
   const xs = changeDetails(db, repo, prices, { from, to, fleet: o.fleet, classes: o.classes }).filter((c) => c.status !== "discarded").map((c) => c.agent_usd).sort((a, b) => a - b);
   const q = (p: number) => (xs.length ? xs[Math.floor((xs.length - 1) * p)] : undefined);
-  const ci = db.prepare(`SELECT count(*) n, sum(conclusion='failure') f FROM ci_runs WHERE repo=? AND status='completed' AND created_at >= ? AND created_at < ?`).get(repo, from, to) as any;
+  const ci = db.prepare(`SELECT count(*) n, sum(conclusion='failure') f, sum(conclusion='cancelled') c FROM ci_runs WHERE repo=? AND status='completed' AND created_at >= ? AND created_at < ?`).get(repo, from, to) as any;
   const qe = db.prepare(`SELECT sum(kind='AddedToMergeQueueEvent') adds, sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='merged') merged FROM pr_events WHERE repo=? AND at >= ? AND at < ?`).get(repo, from, to) as any;
+  const [row] = periodRows(db, repo, prices, [{ label: "window", from, end: to }], { ...o, until: to });
   const m: Partial<Record<Metric, number>> = {
     cost_per_merged_change_usd: out.merged ? out.total / out.merged : undefined,
     p50_cost_per_change_usd: q(0.5), p90_cost_per_change_usd: q(0.9),
     not_merged_share: out.total ? (out.total - merged) / out.total : undefined,
     overhead: direct ? out.total / direct : undefined,
     ci_failed_share: ci.n ? ci.f / ci.n : undefined,
+    ci_cancelled_share: ci.n ? ci.c / ci.n : undefined,
+    merged_per_day: row.mergedPerDay,
+    lead_time_p50_hours: row.leadP50h ?? undefined,
     queue_yield: qe.adds ? qe.merged / qe.adds : undefined,
     invariant_failures: runChecks(db, repo, prices).filter((f) => f.kind === "invariant" && !f.ok).length,
   };

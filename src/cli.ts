@@ -22,6 +22,7 @@ import { exportDevlake } from "./export-devlake.ts";
 import { compare, cutAfterPrs } from "./compare.ts";
 import { changesCsv, exportChanges } from "./export-changes.ts";
 import { serveLocalUi, uiRows } from "./ui.ts";
+import { exploreData, exploreHtml } from "./explore-html.ts";
 import { htmlReport, printPdf } from "./report-html.ts";
 import { resolve } from "node:path";
 import { checksMarkdown, runChecks } from "./checks.ts";
@@ -38,7 +39,8 @@ import { alertText, DEFAULT_RULES, evaluate, metricsFor, sendWebhook, type Alert
 import { explainChange, explainMarkdown, weeklyPercentiles } from "./explain.ts";
 import { breakdownTable, changeDetails, topChanges, type Teams } from "./breakdown.ts";
 import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { platform } from "node:os";
 import { addMember, loadAgentConfig, pushToHub, saveAgentConfig, serveHub } from "./team.ts";
 
@@ -85,6 +87,8 @@ const { values, positionals } = parseArgs({
     format: { type: "string", default: "csv" },       // export:changes: csv | json
     html: { type: "string" },                           // report: write the print-ready HTML report here
     pdf: { type: "string" },                            // report: also print it to PDF (needs Chrome/Chromium/Edge)
+    interactive: { type: "string" },                    // report: write the interactive HTML report here (months, weeks, rules, changes)
+    anonymous: { type: "boolean", default: false },     // report --interactive: leave out repository, PR numbers, titles, areas and executors
     title: { type: "string" },
     pr: { type: "string" },                             // explain: pull request number                          // report: cover title
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
@@ -143,6 +147,12 @@ if (!cmd) {
 }
 
 // ------------------------------------------------------------------ setup
+/** Data for the interactive report, with the rules from alerts.json when there is one. */
+function explore(db: DatabaseSync, repo: string, live = false) {
+  const rules = existsSync(values.alerts!) ? JSON.parse(readFileSync(values.alerts!, "utf8")).rules : undefined;
+  return exploreData(db, repo, values.prices!, { months: Number(values.months), until: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, rules, title: values.title, anonymous: values.anonymous, live });
+}
+
 /** The local dashboard with the full report views, plus a browser tab when asked. */
 function serveDashboard(db: DatabaseSync, repo: string) {
   const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
@@ -153,7 +163,8 @@ function serveDashboard(db: DatabaseSync, repo: string) {
     writeFileSync(h, html); printPdf(h, p);
     return readFileSync(p);
   };
-  const server = serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, port, view, pdf);
+  const server = serveLocalUi(() => uiRows(db, repo, values.prices!, { fleet: ciCfg.periods ?? [], classes: ciCfg.classes, windowDays: Number(values["window-days"]) }), values.host!, port, view, pdf,
+    { data: () => explore(db, repo, true), html: exploreHtml, version: () => (db.prepare("PRAGMA data_version").get() as any).data_version }); // moves when another process commits
   if (values.open) {
     const url = `http://${values.host}:${port}/`;
     const [bin, args] = platform() === "darwin" ? ["open", [url]] : platform() === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
@@ -330,6 +341,11 @@ if (cmd === "attribute" || cmd === "report") {
     for (const f of failed) console.error(`[check] ${f.kind === "invariant" ? "FAIL" : "review"}: ${f.check} — ${f.detail}`);
     if (!failed.length) console.error("[check] all attribution checks passed");
   }
+  else if (values.interactive) {
+    writeFileSync(resolve(values.interactive), exploreHtml(explore(db, repo)));
+    console.error(`[report] ${resolve(values.interactive)}`);
+    if (values.html || values.pdf) console.error("[report] --interactive writes only the interactive report; run again with --html or --pdf for the print one");
+  }
   else if (values.html || values.pdf) {
     const fleet = (ciCfg.periods ?? []);
     const teams = existsSync(values.teams!) ? JSON.parse(readFileSync(values.teams!, "utf8")).teams ?? {} : {};
@@ -428,10 +444,14 @@ if (up) {
     // a fresh collection every --refresh minutes, in a child process so the server stays responsive.
     setInterval(() => { snapshotRunners(db, repo, () => {}).catch(() => {}); }, 60_000);
     const every = Number(values.refresh);
-    if (every > 0) setInterval(() => {
-      const base = [process.argv[1], "--repo", repo, "--db", values.db!];
-      try { execFileSync(process.execPath, [base[0], "collect", ...base.slice(1)], { stdio: "ignore" }); execFileSync(process.execPath, [base[0], "attribute", ...base.slice(1)], { stdio: "ignore" }); console.error(`[up] refreshed ${new Date().toISOString().slice(11, 16)} UTC`); }
+    let busy = false;
+    if (every > 0) setInterval(async () => {
+      if (busy) return; // the last collection is still running
+      busy = true;
+      const run = (c: string) => promisify(execFile)(process.execPath, [process.argv[1], c, "--repo", repo, "--db", values.db!], { maxBuffer: 64e6 });
+      try { await run("collect"); await run("attribute"); console.error(`[up] refreshed ${new Date().toISOString().slice(11, 16)} UTC`); }
       catch (e) { console.error(`[up] refresh failed: ${(e as Error).message.slice(0, 120)}`); }
+      busy = false;
     }, every * 60_000);
   }
 }

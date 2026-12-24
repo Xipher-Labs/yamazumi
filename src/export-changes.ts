@@ -30,7 +30,7 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
   const windowDays = opts.windowDays ?? 30;
   const asOf = opts.asOf ?? new Date().toISOString();
   const from = opts.from ?? "0000";
-  const to = opts.to ? (opts.to.length === 10 ? opts.to + "T23:59:59Z" : opts.to) : "9999";
+  const to = opts.to ?? "9999"; // exclusive, like every other period in the ledger
   // Promotions (a long-lived branch such as staging, or release/*, merged into another branch)
   // move changes that were already counted; they are not changes themselves.
   const prs = db.prepare(`SELECT number, title, created_at, merged_at, closed_at FROM prs

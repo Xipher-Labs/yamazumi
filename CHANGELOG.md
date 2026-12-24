@@ -22,6 +22,17 @@ always called out, because they change the numbers.
   the same model's measured mix (`source = 'codex-state'`). Review checkouts named after their PR
   (`rv-4473-r1`) attribute to it when no branch was recorded.
 - Prices for gpt-6-sol, gpt-6-astra, gpt-6-luna, gpt-5.6-sol and gpt-5.6-luna (LiteLLM).
+- Interactive report: `report --interactive file.html` writes one self-contained page with each
+  month and the weeks inside it, a comparison of any two periods, editable rules and every change
+  behind the numbers. `--anonymous` leaves out the repository, PR numbers, titles, areas and executors.
+- The local dashboard serves it at `/explore` and redraws it when new data is collected
+  (`/events`, server-sent events). `up` now re-collects without blocking the dashboard.
+- PDF report: a page of charts with each month and its weeks, the spread of cost per change, and
+  how merge-queue entries ended each week.
+- Alert metrics `ci_cancelled_share`, `merged_per_day` and `lead_time_p50_hours`. Rules edited in the
+  interactive report download as an `alerts.json`.
+- **Metric change:** cost per change (P50, P90, P99) for a period no longer includes changes merged
+  on the day after it ends. In a month table, the first day of the next month was counted twice.
 - Prices for claude-opus-5-6 and claude-sonnet-5-6 (LiteLLM). Until now they matched the older
   Opus 5 and Sonnet 5 keys, which overstated their cost.
 - Report: weekly bars show "–" when under 60% of the week has agent data, the trend table lists
