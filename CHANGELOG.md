@@ -22,6 +22,10 @@ always called out, because they change the numbers.
   the same model's measured mix (`source = 'codex-state'`). Review checkouts named after their PR
   (`rv-4473-r1`) attribute to it when no branch was recorded.
 - Prices for gpt-6-sol, gpt-6-astra, gpt-6-luna, gpt-5.6-sol and gpt-5.6-luna (LiteLLM).
+- Prices for claude-opus-5-6 and claude-sonnet-5-6 (LiteLLM). Until now they matched the older
+  Opus 5 and Sonnet 5 keys, which overstated their cost.
+- Report: weekly bars show "–" when under 60% of the week has agent data, the trend table lists
+  covered weeks only, and chart labels and wide tables no longer overlap or clip in the PDF.
 - Faster `explain` and dashboard on large ledgers (indexes on PR number; fixed join order).
 
 ## 0.3.0 — 2026-12-20
