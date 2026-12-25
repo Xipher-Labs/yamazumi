@@ -12,7 +12,7 @@ import { runChecks } from "./checks.ts";
 import { queueHealth } from "./queue.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, sampleScale, type RunnerClass } from "./ci-cost.ts";
-import { ciSavings, type SavingsConfig } from "./ci-savings.ts";
+import { BILLING, ciSavings, type SavingsConfig } from "./ci-savings.ts";
 import { blocksSvg, calendarSvg, flowSvg, gapSvg, pathSvg, rangeSvg, shiftSvg, waffleSvg, type Flow, type ShiftRow } from "./charts.ts";
 import { ciCapacity, type HostSpec } from "./ci-capacity.ts";
 import { monthTable } from "./months.ts";
@@ -306,6 +306,16 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
       <div class="kpis">${kpi("Saved per month", usd((sv.sameSize - sv.ownUsd) * month), "same vCPUs, at this pace")}${kpi("Against our cost", x(sv.sameSize), "GitHub, same vCPUs")}${kpi("Server assigned", (100 * sv.used).toFixed(0) + "%", "of its vCPU time; limits overlap")}</div>
       <div class="compact" style="margin-top:4mm">${table(["Runner", "Count", "Share of server", "Minutes", "Job P50 / avg", "Ours per min, by share", "Ours per min, effective", "GitHub per min", "Our cost", "GitHub cost"], sv.classes.map((c) => [c.key, n0(c.runners), (100 * c.share).toFixed(1) + "%", n0(c.minutes), `${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min`, usd(c.usdPerMinFull, 5), usd(c.usdPerMinEffective, 5), usd(c.githubUsdPerMin, 3), usd(c.ownUsd, 2), usd(c.githubUsd)]), [1, 2, 3, 4, 5, 6, 7, 8, 9])}</div>
       <p style="margin-top:3mm;font-size:8.5pt">An estimate, not a bill: jobs come from ${n0(sv.sampledRuns)} sampled runs (±${usd(sv.margin)}, 95%), each rounded up to a whole minute, and are assumed to take as long on GitHub. Some ran on a larger runner than they asked for; at the size asked for, GitHub would charge ${usd(sv.requested)}. By share: each vCPU sold once, never idle. Effective: the price over the vCPU minutes assigned to jobs. Server administration is not included, and GitHub's included usage is not deducted.${sv.excludedMinutes ? ` ${n0(sv.excludedMinutes)} minutes of jobs that only wait are not charged on GitHub's side.` : ""}${sv.unsampledDays.length ? ` No job detail for ${sv.unsampledDays.map(short).join(", ")}: estimated from the rest of the week.` : ""}</p>`);
+    const sold = sv.others.filter((p) => p.usd != null).sort((a, b) => b.usd! - a.usd!), low = sold.at(-1);
+    const bars = [{ label: "GitHub", v: sv.sameSize }, ...sold.map((p) => ({ label: p.name, v: p.usd! }))].sort((a, b) => b.v - a.v);
+    if (low) page("CI runner prices", `The cheapest other service would have charged ${usd(low.usd!)}, ${x(low.usd!)} our server`, `<p class="lead wide">The same ${n0(sv.jobs)} jobs from ${short(sv.from)} to ${short(new Date(Date.parse(sv.to) - 864e5).toISOString())}, on runners with the same vCPUs at each service's Linux x64 list price.</p>
+      ${hbar([...bars.map((b) => ({ ...b, c: INK })), { label: "Our server", v: sv.ownUsd, c: VER }], (v) => (v === sv.ownUsd ? usd(v) : `${usd(v)}, ${x(v)}`), 960)}
+      <h2 style="margin-top:5mm">Price per minute</h2><div class="compact">${table(["Service", ...sv.classes.map((c) => `${c.key}, ${c.vcpus} vCPU`), "Billing", "This period", "Per month at this pace"], [
+        ["Our server, effective", ...sv.classes.map((c) => usd(c.usdPerMinEffective, 5)), "fixed monthly price", usd(sv.ownUsd), usd(sv.ownUsd * month)],
+        ["GitHub", ...sv.classes.map((c) => usd(c.githubUsdPerMin, 3)), BILLING.minute, usd(sv.sameSize), usd(sv.sameSize * month)],
+        ...sv.others.map((p) => [p.name, ...p.usdPerMin.map((v) => (v == null ? "–" : usd(v, 3))), BILLING[p.billing], p.usd == null ? "–" : usd(p.usd), p.usd == null ? "–" : usd(p.usd * month)]),
+      ], [...sv.classes.map((_, i) => i + 1), sv.classes.length + 2, sv.classes.length + 3])}</div>
+      <p style="margin-top:4mm;font-size:8.5pt">Prices read on each provider's page on ${sv.pricesChecked}${sv.pricesStale ? ", <b>more than a quarter ago: review them</b>" : ""}. ${sv.others.filter((p) => p.note).map((p) => `${esc(p.name)}: ${esc(p.note!)}`).join(" ")} Jobs are assumed to take as long everywhere, though processors differ. Plan fees and included usage are left out for every service.</p>`);
   }
 
   if (runs) {

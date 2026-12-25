@@ -5,6 +5,12 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `ci-savings` also prices the same jobs at Depot, Blacksmith and Ubicloud, with a table of prices
+  per minute, in the command, the PDF, the interactive report and the MCP tool. Prices, sources
+  and the date they were read live in `config/runner-prices.json`. They are reviewed every quarter:
+  a workflow opens an issue, and reports say so when the prices are over 100 days old.
+- **Metric change:** `ci-cost` prices Ubicloud jobs at its premium runners, the default for new
+  accounts (USD 0.001 per vCPU-minute, was 0.000625). Declare the class if yours uses standard ones.
 - New charts in the PDF and the interactive report: what changed between two periods, output
   against cost week by week, a calendar of merges, the flow of agent spend, CI savings as
   countable blocks and added up by day, and price per thousand minutes. They replace most tables.

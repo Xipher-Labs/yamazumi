@@ -43,7 +43,18 @@ test("each runner costs its share of the server; GitHub bills whole minutes at t
   near(s.sameSize, 10 * 0.012 + 0.006);                   // 4 vCPU at the 4-core price, 2 at the 2-core one
   near(s.byDay.reduce((a, d) => a + d.sameSize, 0), s.sameSize); near(heavy.githubUsd, 0.12);
   near(s.excludedMinutes, 20); near(s.margin, 0);         // every run was read
-  assert.match(ciSavingsMarkdown(s), /heavy/);
+  const other = Object.fromEntries(s.others.map((p) => [p.name, p.usd!]));
+  near(other.Blacksmith, 10 * 0.008 + 0.004);             // whole minutes, and never the job that only waits
+  near(other.Depot, 9.5 * 0.012 + 0.5 * 0.006);           // by the second
+  assert.match(ciSavingsMarkdown(s), /heavy/); assert.match(ciSavingsMarkdown(s), /\| Ubicloud \| USD 0\.004 \| USD 0\.002 \|/);
+});
+
+test("a service that sells no runner that large gets no total", () => {
+  const big = { ...cfg, hosts: [{ ...cfg.hosts[0], vcpus: 64 }], classes: [{ ...cfg.classes[0], vcpus: 64 }, cfg.classes[1]] };
+  const s = ciSavings(ledger(), REPO, "2026-01-01", "2026-01-06", big)!;
+  assert.equal(s.others.find((p) => p.name === "Blacksmith")!.usd, null);
+  assert.ok(s.others.find((p) => p.name === "Depot")!.usd! > 0);
+  assert.match(ciSavingsMarkdown(s), /sells no runner this large/);
 });
 
 test("nothing to compare without a declared server or its jobs", () => {

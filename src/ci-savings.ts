@@ -12,18 +12,17 @@
 // own label asks for (`requests` in ci-fleet.json). It is a check on the result, not the result.
 // Durations are the ones measured here. Jobs in `exclude_jobs` are left out of GitHub's side only.
 //
+// Other hosted services price the same jobs the same way, each with its own sizes and rounding
+// (config/runner-prices.json).
+//
 // Jobs are read for a sample of runs and scaled per workflow and week; `margin` is the 95% sampling
 // error of the same-size total. Jobs cancelled before a runner took them never ran.
 import type { DatabaseSync } from "node:sqlite";
 import { runnerClassifier, sampleScale, weekOf, type RunnerClass } from "./ci-cost.ts";
 import type { HostSpec } from "./ci-capacity.ts";
+import { GITHUB, OTHERS, PRICES_CHECKED, PRICES_MAX_AGE_DAYS, pricesStale, sizeFor } from "./runner-prices.ts";
 
-/** GitHub list prices, Linux x64, private repositories, USD per minute. Checked 2026-12-24:
- *  https://docs.github.com/en/billing/reference/actions-runner-pricing */
-export const GITHUB_LINUX: { vcpus: number; usd: number; name: string }[] = [
-  { vcpus: 1, usd: 0.002, name: "1-core (slim)" }, { vcpus: 2, usd: 0.006, name: "2-core" }, { vcpus: 4, usd: 0.012, name: "4-core" },
-  { vcpus: 8, usd: 0.022, name: "8-core" }, { vcpus: 16, usd: 0.042, name: "16-core" }, { vcpus: 32, usd: 0.082, name: "32-core" }, { vcpus: 64, usd: 0.162, name: "64-core" },
-];
+export const GITHUB_LINUX = GITHUB.sizes.map((s) => ({ ...s, name: `${s.vcpus}-core${s.vcpus === 1 ? " (slim)" : ""}` }));
 export const githubSize = (vcpus: number) => GITHUB_LINUX.find((s) => s.vcpus >= vcpus) ?? GITHUB_LINUX.at(-1)!;
 
 export type SavingsConfig = { classes?: RunnerClass[]; hosts?: HostSpec[]; requests?: { match: string; vcpus: number }[]; exclude_jobs?: string[] };
@@ -31,10 +30,13 @@ export type SavingsClass = {
   key: string; runners: number; vcpus: number; memGb: number | null; share: number; jobs: number; minutes: number; billedMinutes: number; avgJobMin: number; p50JobMin: number; // jobs that only wait are left out of both
    usdPerMinFull: number; usdPerMinEffective: number; ownUsd: number; github: string; githubUsdPerMin: number; githubUsd: number;
 };
+/** Another hosted service: its price for each runner class, and for the same jobs. Null when it sells no runner that large. */
+export type SavingsProvider = { name: string; billing: "minute" | "second"; source: string; note: string | null; usdPerMin: (number | null)[]; usd: number | null }; // usdPerMin: one per class, in the order of `classes`
 export type Savings = {
   host: string; from: string; to: string; days: number; vcpus: number; usdMonth: number; ownUsd: number; minutes: number; jobs: number; sampledRuns: number;
   used: number; classes: SavingsClass[]; sameSize: number; requested: number; margin: number; excludedMinutes: number; unsampledDays: string[];
   byDay: { d: string; own: number; sameSize: number }[]; // jobs by the day their run started
+  others: SavingsProvider[]; pricesChecked: string; pricesStale: boolean;
 };
 
 /** Average and median of [value, weight] pairs. */
@@ -60,6 +62,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   const m = new Map<string, SavingsClass & { names: Set<string>; cpu: number; mins: [number, number][] }>();
   const perRun = new Map<string, Map<number, number>>(); // workflow|week -> run -> same-size dollars
   const daily = new Map(Array.from({ length: days }, (_, i) => { const d = new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10); return [d, { d, own: perDay, sameSize: 0 }]; }));
+  const spent = new Map<string, { minute: number; second: number }>(); // class -> minutes to pay, by rounding rule
   let cpu = 0, requested = 0, sameSize = 0, excludedMinutes = 0;
   for (const j of jobs) {
     const labels: string[] = JSON.parse(j.labels ?? "[]"), c = classOf(labels, j.runner_name, 0), v = c.vcpus ?? 1, w = scaleOf(j.workflow, j.d), billed = Math.ceil(j.m), gh = githubSize(v);
@@ -67,6 +70,8 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
     e.names.add(j.runner_name); e.jobs += w; e.minutes += j.m * w; e.billedMinutes += billed * w; e.cpu += j.m * v * w; cpu += j.m * v * w;
     if (cfg.exclude_jobs?.includes(j.name)) { excludedMinutes += j.m * w; continue; }
     e.mins.push([j.m, w]);
+    const pay = spent.get(c.key) ?? spent.set(c.key, { minute: 0, second: 0 }).get(c.key)!;
+    pay.minute += billed * w; pay.second += j.m * w;
     const ask = cfg.requests?.find((r) => labels.some((l) => l.includes(r.match)))?.vcpus ?? v, usd = billed * gh.usd;
     e.githubUsd += usd * w; sameSize += usd * w; requested += billed * githubSize(Math.min(ask, v)).usd * w;
     daily.get(j.d)!.sameSize += usd * w;
@@ -84,14 +89,20 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   }
   const effective = cpu ? ownUsd / cpu : 0;
   const classes = [...m.values()].map(({ names, cpu: used, mins, ...e }) => ({ ...e, runners: names.size, ...typical(mins), usdPerMinEffective: effective * e.vcpus, ownUsd: effective * used })).sort((a, b) => b.vcpus - a.vcpus || b.minutes - a.minutes);
+  const others = OTHERS.map(({ name, billing, source, note, ...p }) => {
+    const usdPerMin = classes.map((c) => sizeFor({ name, billing, source, ...p }, c.vcpus)?.usd ?? null);
+    return { name, billing, source, note: note ?? null, usdPerMin, usd: usdPerMin.includes(null) ? null : classes.reduce((a, c, i) => a + usdPerMin[i]! * (spent.get(c.key)?.[billing] ?? 0), 0) };
+  });
   const byDay = new Map<string, number>();
   for (const r of sampled) byDay.set(r.d, (byDay.get(r.d) ?? 0) + r.n);
   return {
     host: h.match, from, to, days, vcpus: h.vcpus!, usdMonth: h.usd_month!, ownUsd, minutes: classes.reduce((a, c) => a + c.minutes, 0), jobs: classes.reduce((a, c) => a + c.jobs, 0),
     sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, sameSize, requested, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
+    others, pricesChecked: PRICES_CHECKED, pricesStale: pricesStale(),
   };
 }
 
+export const BILLING = { minute: "each job rounded up to a minute", second: "by the second" };
 const usd = (x: number, dp = 0) => "USD " + x.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
 const n0 = (x: number) => Math.round(x).toLocaleString("en-US");
 const pct = (x: number) => (100 * x).toFixed(1) + "%";
@@ -102,10 +113,16 @@ export function ciSavingsMarkdown(s: Savings | null): string {
   return [`${s.host}, ${s.from} to ${new Date(Date.parse(s.to) - 864e5).toISOString().slice(0, 10)}: ${n0(s.minutes)} runner minutes in ${n0(s.jobs)} jobs, for ${usd(s.ownUsd, 2)} (${usd(s.usdMonth)} a month). Assigned vCPU time was ${pct(s.used)} of the server's ${s.vcpus} vCPUs.`, "",
     "| Runner | Count | vCPU / RAM | Share of server | Minutes | Job, median / average | Our price per minute, by share | Our price per minute, effective | GitHub size | GitHub price per minute | Our cost | GitHub cost |", "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...s.classes.map((c) => `| ${c.key} | ${c.runners} | ${c.vcpus} / ${c.memGb ?? "?"} GB | ${pct(c.share)} | ${n0(c.minutes)} | ${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min | ${usd(c.usdPerMinFull, 5)} | ${usd(c.usdPerMinEffective, 5)} | ${c.github} | ${usd(c.githubUsdPerMin, 3)} | ${usd(c.ownUsd, 2)} | ${usd(c.githubUsd)} |`), "",
-    "| GitHub-hosted, Linux x64 list price | This period | Per month at this pace | Saved per month | Against our cost |", "|---|---|---|---|---|",
-    row("Same vCPUs as the runner used", s.sameSize), "",
-    `Sampling error: ±${usd(s.margin)} for the period (95%). ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of GitHub's side.`,
+    "| Linux x64 list price, same vCPUs as the runner used | This period | Per month at this pace | Saved per month | Against our cost |", "|---|---|---|---|---|",
+    row("GitHub", s.sameSize), ...s.others.map((p) => (p.usd == null ? `| ${p.name} | sells no runner this large | – | – | – |` : row(p.name, p.usd))), "",
+    `| Price per minute | ${s.classes.map((c) => `${c.key}, ${c.vcpus} vCPU`).join(" | ")} | Billing |`, `|---|${s.classes.map(() => "---|").join("")}---|`,
+    `| Our server, effective | ${s.classes.map((c) => usd(c.usdPerMinEffective, 5)).join(" | ")} | fixed monthly price |`,
+    `| GitHub | ${s.classes.map((c) => usd(c.githubUsdPerMin, 3)).join(" | ")} | ${BILLING[GITHUB.billing]} |`,
+    ...s.others.map((p) => `| ${p.name} | ${p.usdPerMin.map((x) => (x == null ? "–" : usd(x, 3))).join(" | ")} | ${BILLING[p.billing]} |`), "",
+    `Prices read on ${s.pricesChecked}. ${s.others.map((p) => `${p.name}: ${p.note ?? ""} ${p.source}`).join(" ")}`,
+    s.pricesStale ? `**These prices are more than ${PRICES_MAX_AGE_DAYS} days old.** Review config/runner-prices.json.` : "",
+    `Sampling error: ±${usd(s.margin)} for the period (95%). ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of every service's side.`,
     `Some jobs ran on a larger runner than they asked for. At the size each one asks for, GitHub would charge ${usd(s.requested)}.`,
     s.unsampledDays.length ? `No job detail for ${s.unsampledDays.join(", ")}: estimated from the rest of the week.` : "",
-    "Assumes the same jobs would run for the same time on GitHub. Server administration is not included. GitHub plans include some usage each month, not deducted here."].filter((x, i, a) => x || a[i - 1]).join("\n");
+    "Assumes the same jobs would run for the same time everywhere. Server administration is not included. Plan fees and included usage are left out for every service."].filter((x, i, a) => x || a[i - 1]).join("\n");
 }

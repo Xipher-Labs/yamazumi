@@ -1,0 +1,36 @@
+name: Runner prices
+
+# Opens an issue every quarter to review config/runner-prices.json, unless one is already open
+# or the prices were checked in the last 45 days.
+on:
+  schedule:
+    - cron: "0 12 1 1,4,7,10 *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  remind:
+    if: github.repository == 'Xipher-Labs/yamazumi'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Open the review issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Review hosted runner prices"
+          checked=$(jq -r .checked config/runner-prices.json)
+          age=$(( ($(date +%s) - $(date -d "$checked" +%s)) / 86400 ))
+          if [ "$age" -lt 45 ]; then echo "Checked $age days ago."; exit 0; fi
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq length)
+          if [ "$open" -gt 0 ]; then echo "Already open."; exit 0; fi
+          {
+            echo "Prices in \`config/runner-prices.json\` were read on $checked. Open each page, correct the Linux x64 sizes, set \`checked\`, update the table in \`docs/CI.md\` and run the tests."
+            echo
+            jq -r '.github, .others[] | "- [ ] [\(.name)](\(.source))"' config/runner-prices.json
+          } > body.md
+          gh issue create --title "$title" --body-file body.md

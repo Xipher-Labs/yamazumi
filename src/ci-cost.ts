@@ -29,14 +29,14 @@ export type RunnerClass = {
 export type FleetPeriodV = { from: string; to?: string; usd_month: number; vcpus?: number; note?: string };
 
 // Defaults. Third-party list prices were checked on 2026-12-20 from public comparisons and vendor
-// pages; they change, so override them in ci-fleet.json "classes" with your contract's prices.
+// pages, and Blacksmith, Depot and Ubicloud again in config/runner-prices.json; they change, so override them in ci-fleet.json "classes" with your contract's prices.
 const DEFAULT_CLASSES: RunnerClass[] = [
   { pattern: "^blacksmith-(\\d+)vcpu", kind: "provider", provider: "Blacksmith", usd_per_vcpu_minute: 0.002, billing: "minute" },
   { pattern: "^depot-.*-(\\d+)$", kind: "provider", provider: "Depot", usd_per_vcpu_minute: 0.003, billing: "second" },
   { pattern: "^depot-", kind: "provider", provider: "Depot", vcpus: 2, usd_per_vcpu_minute: 0.003, billing: "second" },
   { pattern: "^namespace-profile-", kind: "provider", provider: "Namespace", usd_per_vcpu_minute: 0.0015, billing: "minute", note: "unit-minute overage price; vCPUs come from your profile" },
-  { pattern: "^ubicloud-standard-(\\d+)", kind: "provider", provider: "Ubicloud", usd_per_vcpu_minute: 0.000625, billing: "minute", note: "sources disagree; confirm" },
-  { pattern: "^ubicloud", kind: "provider", provider: "Ubicloud", vcpus: 2, usd_per_vcpu_minute: 0.000625, billing: "minute", note: "sources disagree; confirm" },
+  { pattern: "^ubicloud-standard-(\\d+)", kind: "provider", provider: "Ubicloud", usd_per_vcpu_minute: 0.001, billing: "minute", note: "premium runners, the default; 0.000625 if your account uses standard ones" },
+  { pattern: "^ubicloud", kind: "provider", provider: "Ubicloud", vcpus: 2, usd_per_vcpu_minute: 0.001, billing: "minute", note: "premium runners, the default; 0.000625 if your account uses standard ones" },
   { pattern: "^warp-.*-(\\d+)x$", kind: "provider", provider: "WarpBuild", usd_per_vcpu_minute: 0.002, billing: "minute" },
   { pattern: "^buildjet-(\\d+)vcpu", kind: "provider", provider: "BuildJet", note: "reported shut down in 2026; no default price" },
   { pattern: "runner=(\\d+)cpu", kind: "provider", provider: "RunsOn", note: "runs in your cloud account; price it from your instance cost" },

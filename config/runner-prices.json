@@ -1,0 +1,29 @@
+{
+  "_note": "List prices of hosted CI runners: Linux x64, private repositories, USD per minute by vCPUs. Each size was read on the provider's own page (source) on the date in checked. Reviewed every quarter by a person: read each page, correct the sizes, update checked, and update test/runner-prices.test.ts if a price changed. billing: minute = each job rounded up to a whole minute; second = time used.",
+  "checked": "2026-12-25",
+  "github": {
+    "name": "GitHub", "billing": "minute",
+    "source": "https://docs.github.com/en/billing/reference/actions-runner-pricing",
+    "sizes": { "1": 0.002, "2": 0.006, "4": 0.012, "8": 0.022, "16": 0.042, "32": 0.082, "64": 0.162 }
+  },
+  "others": [
+    {
+      "name": "Depot", "billing": "second",
+      "note": "Counted by the second; the month's total is billed in whole minutes.",
+      "source": "https://depot.dev/docs/github-actions/runner-types",
+      "sizes": { "2": 0.006, "4": 0.012, "8": 0.024, "16": 0.048, "32": 0.096, "64": 0.192 }
+    },
+    {
+      "name": "Blacksmith", "billing": "minute",
+      "note": "Regular price, not the flex one. Its page gives a price per minute but no rounding rule; rounding each job up is an assumption.",
+      "source": "https://www.blacksmith.sh/pricing",
+      "sizes": { "2": 0.004, "4": 0.008, "8": 0.016, "16": 0.032, "32": 0.064 }
+    },
+    {
+      "name": "Ubicloud", "billing": "minute",
+      "note": "Premium runners, the default for new accounts. Standard runners, if chosen, cost 0.000625 per vCPU.",
+      "source": "https://www.ubicloud.com/docs/about/pricing",
+      "sizes": { "2": 0.002, "4": 0.004, "8": 0.008, "16": 0.016, "30": 0.03 }
+    }
+  ]
+}

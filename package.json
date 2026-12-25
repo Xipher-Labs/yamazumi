@@ -35,6 +35,7 @@
   "files": [
     "dist",
     "config/prices.json",
+    "config/runner-prices.json",
     "config/ci-fleet.example.json",
     "web/Yamazumi.html",
     "web/explore.js",

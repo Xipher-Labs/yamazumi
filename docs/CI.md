@@ -141,6 +141,36 @@ Compare the GitHub-hosted estimate with the billing API (`collect:billing`): the
 shows both. Tiny jobs on GitHub-hosted runners each cost a full minute, so many short
 policy or governance jobs can cost more than their runtime suggests.
 
+## Prices of hosted runners
+
+`ci-savings` prices the jobs that ran on your server at GitHub and three other services, on
+runners with the same vCPUs. USD per minute, Linux x64, read on 2026-12-25:
+
+| vCPUs | GitHub | Depot | Blacksmith | Ubicloud |
+|---|---|---|---|---|
+| 1 | 0.002 | – | – | – |
+| 2 | 0.006 | 0.006 | 0.004 | 0.002 |
+| 4 | 0.012 | 0.012 | 0.008 | 0.004 |
+| 8 | 0.022 | 0.024 | 0.016 | 0.008 |
+| 16 | 0.042 | 0.048 | 0.032 | 0.016 |
+| 32 | 0.082 | 0.096 | 0.064 | 0.030 (30 vCPUs) |
+| 64 | 0.162 | 0.192 | – | – |
+| Billing | whole minutes per job | by the second | per minute | per minute |
+
+Sources: [GitHub](https://docs.github.com/en/billing/reference/actions-runner-pricing),
+[Depot](https://depot.dev/docs/github-actions/runner-types),
+[Blacksmith](https://www.blacksmith.sh/pricing),
+[Ubicloud](https://www.ubicloud.com/docs/about/pricing). A size that a service does not sell is
+priced at its next one up. Blacksmith does not publish how it rounds a job, so it is rounded up
+like GitHub's. Ubicloud's prices are for premium runners, its default. Plan fees, included usage
+and speed differences between processors are left out.
+
+The data is in `config/runner-prices.json`. On the first day of each quarter,
+`.github/workflows/runner-prices.yml` opens an issue to review it. To review: read each source,
+correct the sizes, set `checked` to the day, update this table, and run the tests. Nothing
+reads prices off the web on its own: a page that changes its layout would silently change your
+numbers.
+
 ## Merge-queue health
 
 `yamazumi queue` (and the MCP `merge_queue_health` tool) answers one question: is the queue

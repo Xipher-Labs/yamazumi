@@ -77,7 +77,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "ci_savings", title: "Self-hosted CI against GitHub-hosted",
-    description: "What a self-hosted CI server costs per minute of each runner class (its share of the server's vCPUs and price), and what GitHub-hosted runners would have charged for the same jobs at the Linux x64 list price of a runner with the same vCPUs. An estimate, not a bill.",
+    description: "What a self-hosted CI server costs per minute of each runner class (its share of the server's vCPUs and price), and what GitHub-hosted runners would have charged for the same jobs at the Linux x64 list price of a runner with the same vCPUs, plus the same jobs at Depot, Blacksmith and Ubicloud list prices. An estimate, not a bill.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
     run: (a, c) => { const { from, to } = span(a); const m = ciSavings(c.db, repoOf(a, c), from, to, c.savings ?? {}); return { text: ciSavingsMarkdown(m), data: m ?? {} }; },
   },
