@@ -11,7 +11,7 @@ always called out, because they change the numbers.
 - **Metric change:** the PDF's runner time by outcome is scaled per workflow and week, like the
   rest of CI, instead of with one factor for the whole period, which overstated it.
 - `ci-savings`: what a self-hosted CI server costs per minute of each runner class, and what
-  GitHub-hosted runners would have charged for the same jobs, in three sizes. Also a "CI savings"
+  GitHub-hosted runners would have charged for the same jobs, at the Linux x64 price of the same vCPUs. Also a "CI savings"
   report page, a section of the interactive report and the `ci_savings` MCP tool. Declare the
   server (`hosts`, with `from`), the vCPUs of each runner class (`classes`, with `name` and
   `mem_gb`), and optionally what each label asks for (`requests`) and jobs that only wait

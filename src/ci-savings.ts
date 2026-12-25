@@ -6,15 +6,14 @@
 // (the whole price over the vCPU minutes assigned to jobs). Effective is the lower one when the
 // runners' limits add up to more than the server has and the server is busy.
 //
-// GitHub's side. Each job is rounded up to a whole minute, as GitHub bills it, at the list price of
-// a size. Which size is a judgement, so there are three:
-// - floor: every job on the standard 2-core runner, even those that had 4 or 8 vCPUs here;
-// - requested: the size the job's own label asks for (`requests` in ci-fleet.json);
-// - same size: the vCPUs of the runner that took it, which can be larger than the job asked for.
+// GitHub's side. Each job is rounded up to a whole minute, as GitHub bills it, at the Linux x64 list
+// price of a runner with the same vCPUs as the one that took it: 8-core for 8, 4-core for 4.
+// A free large runner can take a job that asked for less, so `requested` prices the size the job's
+// own label asks for (`requests` in ci-fleet.json). It is a check on the result, not the result.
 // Durations are the ones measured here. Jobs in `exclude_jobs` are left out of GitHub's side only.
 //
 // Jobs are read for a sample of runs and scaled per workflow and week; `margin` is the 95% sampling
-// error of the requested-size total. Jobs cancelled before a runner took them never ran.
+// error of the same-size total. Jobs cancelled before a runner took them never ran.
 import type { DatabaseSync } from "node:sqlite";
 import { runnerClassifier, sampleScale, weekOf, type RunnerClass } from "./ci-cost.ts";
 import type { HostSpec } from "./ci-capacity.ts";
@@ -34,8 +33,8 @@ export type SavingsClass = {
 };
 export type Savings = {
   host: string; from: string; to: string; days: number; vcpus: number; usdMonth: number; ownUsd: number; minutes: number; jobs: number; sampledRuns: number;
-  used: number; classes: SavingsClass[]; floor: number; requested: number; sameSize: number; margin: number; excludedMinutes: number; unsampledDays: string[];
-  byDay: { d: string; own: number; floor: number; requested: number; sameSize: number }[]; // jobs by the day their run started
+  used: number; classes: SavingsClass[]; sameSize: number; requested: number; margin: number; excludedMinutes: number; unsampledDays: string[];
+  byDay: { d: string; own: number; sameSize: number }[]; // jobs by the day their run started
 };
 
 /** Average and median of [value, weight] pairs. */
@@ -59,18 +58,18 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   const days = (Date.parse(to) - Date.parse(from)) / 864e5, perDay = (h.usd_month! * 12) / 365, ownUsd = perDay * days;
   const fullVcpuMin = perDay / (h.vcpus! * 1440);
   const m = new Map<string, SavingsClass & { names: Set<string>; cpu: number; mins: [number, number][] }>();
-  const perRun = new Map<string, Map<number, number>>(); // workflow|week -> run -> requested-size dollars
-  const daily = new Map(Array.from({ length: days }, (_, i) => { const d = new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10); return [d, { d, own: perDay, floor: 0, requested: 0, sameSize: 0 }]; }));
-  let cpu = 0, floor = 0, requested = 0, sameSize = 0, excludedMinutes = 0;
+  const perRun = new Map<string, Map<number, number>>(); // workflow|week -> run -> same-size dollars
+  const daily = new Map(Array.from({ length: days }, (_, i) => { const d = new Date(Date.parse(from) + i * 864e5).toISOString().slice(0, 10); return [d, { d, own: perDay, sameSize: 0 }]; }));
+  let cpu = 0, requested = 0, sameSize = 0, excludedMinutes = 0;
   for (const j of jobs) {
     const labels: string[] = JSON.parse(j.labels ?? "[]"), c = classOf(labels, j.runner_name, 0), v = c.vcpus ?? 1, w = scaleOf(j.workflow, j.d), billed = Math.ceil(j.m), gh = githubSize(v);
     const e = m.get(c.key) ?? m.set(c.key, { key: c.key, runners: 0, vcpus: v, memGb: c.mem_gb ?? null, share: v / h.vcpus!, jobs: 0, minutes: 0, billedMinutes: 0, avgJobMin: 0, p50JobMin: 0, usdPerMinFull: fullVcpuMin * v, usdPerMinEffective: 0, ownUsd: 0, github: gh.name, githubUsdPerMin: gh.usd, githubUsd: 0, names: new Set(), cpu: 0, mins: [] }).get(c.key)!;
     e.names.add(j.runner_name); e.jobs += w; e.minutes += j.m * w; e.billedMinutes += billed * w; e.cpu += j.m * v * w; cpu += j.m * v * w;
     if (cfg.exclude_jobs?.includes(j.name)) { excludedMinutes += j.m * w; continue; }
     e.mins.push([j.m, w]);
-    const ask = cfg.requests?.find((r) => labels.some((l) => l.includes(r.match)))?.vcpus ?? v, usd = billed * githubSize(Math.min(ask, v)).usd;
-    e.githubUsd += billed * gh.usd * w; sameSize += billed * gh.usd * w; requested += usd * w; floor += billed * GITHUB_LINUX[1].usd * w;
-    const t = daily.get(j.d)!; t.sameSize += billed * gh.usd * w; t.requested += usd * w; t.floor += billed * GITHUB_LINUX[1].usd * w;
+    const ask = cfg.requests?.find((r) => labels.some((l) => l.includes(r.match)))?.vcpus ?? v, usd = billed * gh.usd;
+    e.githubUsd += usd * w; sameSize += usd * w; requested += billed * githubSize(Math.min(ask, v)).usd * w;
+    daily.get(j.d)!.sameSize += usd * w;
     const k = j.workflow + "|" + weekOf(j.d), g = perRun.get(k) ?? perRun.set(k, new Map()).get(k)!;
     g.set(j.run_id, (g.get(j.run_id) ?? 0) + usd * w);
   }
@@ -89,7 +88,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   for (const r of sampled) byDay.set(r.d, (byDay.get(r.d) ?? 0) + r.n);
   return {
     host: h.match, from, to, days, vcpus: h.vcpus!, usdMonth: h.usd_month!, ownUsd, minutes: classes.reduce((a, c) => a + c.minutes, 0), jobs: classes.reduce((a, c) => a + c.jobs, 0),
-    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, floor, requested, sameSize, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
+    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, sameSize, requested, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
   };
 }
 
@@ -103,9 +102,10 @@ export function ciSavingsMarkdown(s: Savings | null): string {
   return [`${s.host}, ${s.from} to ${new Date(Date.parse(s.to) - 864e5).toISOString().slice(0, 10)}: ${n0(s.minutes)} runner minutes in ${n0(s.jobs)} jobs, for ${usd(s.ownUsd, 2)} (${usd(s.usdMonth)} a month). Assigned vCPU time was ${pct(s.used)} of the server's ${s.vcpus} vCPUs.`, "",
     "| Runner | Count | vCPU / RAM | Share of server | Minutes | Job, median / average | Our price per minute, by share | Our price per minute, effective | GitHub size | GitHub price per minute | Our cost | GitHub cost |", "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ...s.classes.map((c) => `| ${c.key} | ${c.runners} | ${c.vcpus} / ${c.memGb ?? "?"} GB | ${pct(c.share)} | ${n0(c.minutes)} | ${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min | ${usd(c.usdPerMinFull, 5)} | ${usd(c.usdPerMinEffective, 5)} | ${c.github} | ${usd(c.githubUsdPerMin, 3)} | ${usd(c.ownUsd, 2)} | ${usd(c.githubUsd)} |`), "",
-    "| GitHub-hosted, list price | This period | Per month at this pace | Saved per month | Against our cost |", "|---|---|---|---|---|",
-    row("Floor: every job on 2 cores", s.floor), row("Size each job asks for", s.requested), row("Same size as the runner used", s.sameSize), "",
-    `Sampling error of the middle row: ±${usd(s.margin)} for the period (95%). ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of GitHub's side.`,
+    "| GitHub-hosted, Linux x64 list price | This period | Per month at this pace | Saved per month | Against our cost |", "|---|---|---|---|---|",
+    row("Same vCPUs as the runner used", s.sameSize), "",
+    `Sampling error: ±${usd(s.margin)} for the period (95%). ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of GitHub's side.`,
+    `Some jobs ran on a larger runner than they asked for. At the size each one asks for, GitHub would charge ${usd(s.requested)}.`,
     s.unsampledDays.length ? `No job detail for ${s.unsampledDays.join(", ")}: estimated from the rest of the week.` : "",
     "Assumes the same jobs would run for the same time on GitHub. Server administration is not included. GitHub plans include some usage each month, not deducted here."].filter((x, i, a) => x || a[i - 1]).join("\n");
 }

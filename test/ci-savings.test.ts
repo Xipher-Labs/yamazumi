@@ -30,7 +30,7 @@ test("GitHub sizes round up to the next one sold", () => {
   assert.equal(githubSize(500).vcpus, 64);
 });
 
-test("each runner costs its share of the server; GitHub bills whole minutes in three sizes", () => {
+test("each runner costs its share of the server; GitHub bills whole minutes at the same vCPUs", () => {
   const s = ciSavings(ledger(), REPO, "2026-01-01", "2026-01-06", cfg)!, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
   assert.equal(s.from, "2026-01-05");                     // not before the server existed
   near(s.ownUsd, 8);
@@ -39,9 +39,9 @@ test("each runner costs its share of the server; GitHub bills whole minutes in t
   assert.equal(small.runners, 2);
   near(s.classes.reduce((a, c) => a + c.ownUsd, 0), 8);   // our cost is fully assigned
   near(s.minutes, 30);
-  near(s.floor, 11 * 0.006);
   near(s.requested, 10 * 0.012 + 0.002);                  // the tiny job asked for 1 vCPU
-  near(s.sameSize, 10 * 0.012 + 0.006);
+  near(s.sameSize, 10 * 0.012 + 0.006);                   // 4 vCPU at the 4-core price, 2 at the 2-core one
+  near(s.byDay.reduce((a, d) => a + d.sameSize, 0), s.sameSize); near(heavy.githubUsd, 0.12);
   near(s.excludedMinutes, 20); near(s.margin, 0);         // every run was read
   assert.match(ciSavingsMarkdown(s), /heavy/);
 });
