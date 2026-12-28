@@ -1,6 +1,6 @@
-// Read Prometheus range-query responses offline. One series per host and signal.
-// This importer does not query Prometheus, attribute samples to cgroups or jobs, or
-// correlate host pressure with merge-queue waits.
+// Read Prometheus range-query responses. One series per host and signal.
+// Live queries are optional. This importer does not attribute samples to cgroups or jobs,
+// or correlate host pressure with merge-queue waits.
 const units = {
   busyCores: "cores", cpuPressure: "ratio", ioPressure: "ratio", memoryPressure: "ratio",
   throttle: "ratio", diskLatency: "seconds", network: "bytes/s", peakRss: "bytes",
@@ -46,6 +46,12 @@ export function summarizeTelemetry(input: Record<string, any>, from: string, to:
           if (skipped > 0) gaps += skipped;
         }
       }
+      if (step && stamps.length) {
+        const lead = Math.round((stamps[0] - lo) / step);
+        if (lead > 0) gaps += lead;
+        const trail = Math.round((hi - stamps.at(-1)!) / step) - 1;
+        if (trail > 0) gaps += trail;
+      }
       const aligned = step == null || stamps.every((ts) => Math.abs((ts - lo) / step - Math.round((ts - lo) / step)) < 1e-6);
       samples.sort((a, b) => a - b);
       const n = samples.length;
@@ -58,4 +64,25 @@ export function summarizeTelemetry(input: Record<string, any>, from: string, to:
     }
   }
   return rows;
+}
+
+export function alignWindow(from: string, to: string, step: number) {
+  if (!(step > 0) || !Number.isFinite(step)) throw new Error("Telemetry step must be a positive number of seconds");
+  const lo = Date.parse(from) / 1000, hi = Date.parse(to) / 1000;
+  if (!(lo < hi)) throw new Error("Invalid telemetry window");
+  return { start: Math.floor(lo / step) * step, end: Math.ceil(hi / step) * step, step };
+}
+
+export async function fetchPrometheusRange(base: string, queries: Record<string, string>, from: string, to: string, step: number) {
+  const window = alignWindow(from, to, step);
+  const root = base.replace(/\/+$/, "");
+  const out: Record<string, any> = {};
+  for (const [name, query] of Object.entries(queries)) {
+    if (!query) throw new Error("Empty Prometheus query for " + name);
+    const url = `${root}/api/v1/query_range?query=${encodeURIComponent(query)}&start=${window.start}&end=${window.end}&step=${window.step}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`Prometheus ${res.status} for ${name}`);
+    out[name] = await res.json();
+  }
+  return out;
 }
