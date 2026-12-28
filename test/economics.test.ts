@@ -33,13 +33,65 @@ test("marginal output compares normalized rates within workload only", () => {
 });
 
 test("economics input rejects unknown fields, missing evidence and overlapping windows", () => {
-  assert.throws(() => parseEconomicsInput({ actualAgentUsd: 10, invoice: 10 }), /Unknown economics field/);
+  assert.throws(() => parseEconomicsInput({ actualAgentUsd: 10, ledger: 10 }), /Unknown economics field/);
+  assert.throws(() => parseEconomicsInput({ invoice: 10 }), /invoice must be an object/);
   assert.throws(() => parseEconomicsInput({ changes: { "2": { correctionOf: 1 } } }), /requires evidence/);
   assert.throws(() => economics(changes, { changes: { "2": { correctionOf: 9, evidence: "confirmed" } } }), /cohort/);
   assert.throws(() => marginal([
     { stratum: "docs", agents: 2, hours: 2, kept: 6, usd: 20, from: "2026-01-01", to: "2026-01-03" },
     { stratum: "docs", agents: 4, hours: 2, kept: 6, usd: 20, from: "2026-01-02", to: "2026-01-04" },
   ]), /must not overlap/);
+});
+
+test("manual economics fields are typed, and invoice lines must be labelled amounts", () => {
+  assert.throws(() => parseEconomicsInput({ actualAgentUsd: "12" }), /actualAgentUsd/);
+  assert.throws(() => parseEconomicsInput({ changes: { "1": { agents: "3" } } }), /agents/);
+  assert.throws(() => parseEconomicsInput({ invoice: { usd: 10, lines: [{ usd: 10 }] } }), /label/);
+  const parsed = parseEconomicsInput({
+    actualAgentUsd: 12,
+    invoice: { usd: 12, lines: [{ label: "agent seats", usd: 12 }] },
+    changes: { "1": { initiative: "catalog", agents: 2 } },
+  });
+  assert.equal(parsed.invoice?.usd, 12);
+});
+
+test("cost figures carry measured, estimated or manual evidence labels", () => {
+  const result = economics(changes, { actualAgentUsd: 30, changes: { "1": { initiative: "catalog" } } });
+  assert.equal(result.rows[0].apiEvidence, "estimated");
+  assert.equal(result.rows[0].allocatedEvidence, "manual");
+  assert.equal(result.rows[0].ciEvidence, "estimated");
+  assert.equal(result.rows[0].mappingEvidence, "manual");
+  assert.equal(result.rows[1].mappingEvidence, null);
+  assert.equal(economics(changes, {}).rows[0].allocatedEvidence, null);
+});
+
+test("invoice lines reconcile against cash without treating the match as cause", () => {
+  const matched = economics(changes, {
+    actualAgentUsd: 30,
+    invoice: { usd: 30, lines: [{ label: "seats", usd: 20 }, { label: "overage", usd: 10 }] },
+  });
+  assert.equal(matched.invoiceReconciled, true);
+  assert.equal(matched.invoice?.deltaLinesVsInvoice, 0);
+  assert.equal(matched.invoice?.deltaInvoiceVsCash, 0);
+  const mismatch = economics(changes, {
+    actualAgentUsd: 30,
+    invoice: { usd: 28, lines: [{ label: "seats", usd: 20 }] },
+  });
+  assert.equal(mismatch.invoiceReconciled, false);
+  assert.equal(mismatch.invoice?.deltaInvoiceVsCash, -2);
+  assert.equal(mismatch.invoice?.deltaLinesVsInvoice, -8);
+});
+
+test("hotfixes are detected from labels, titles and hotfix branches", () => {
+  const rows = [
+    { ...changes[0], title: "Add search", head_ref: "feature/search", labels: [] },
+    { ...changes[1], title: "Hotfix cache stampede", head_ref: "fix/cache", labels: [] },
+    { ...changes[0], number: 3, title: "Patch prod", head_ref: "hotfix/prod", labels: [] },
+  ] as ChangeDetail[];
+  const result = economics(rows, {});
+  assert.deepEqual(result.rows.map((r) => r.hotfix), [false, true, true]);
+  assert.equal(result.totals.hotfixes, 2);
+  assert.equal(result.rows[1].hotfixEvidence, "measured");
 });
 
 test("economics CLI reads a synthetic ledger and keeps cash separate from API prices", (t) => {
