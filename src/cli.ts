@@ -248,7 +248,7 @@ if (cmd === "hub" && sub === "serve") {
     timer = setTimeout(async () => {
       try {
         const since = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
-        await collectGithub(db, values.repo!, since);
+        await collectGithub(db, values.repo!, since, console.error, userConfig.issue_pattern);
         attribute(db, values.repo!);
         const failed = runChecks(db, values.repo!, values.prices!).filter((f) => f.kind === "invariant" && !f.ok);
         console.error(failed.length ? `[hub] attribution recomputed; ${failed.length} invariant checks FAILED: ${failed.map((f) => f.check).join("; ")}` : "[hub] pull requests refreshed, attribution recomputed, checks passed");
@@ -315,10 +315,10 @@ if (collectAll || cmd === "collect:otel") {
   await collectOtel(db, values["otel-dir"]!);
 }
 if (collectAll || cmd === "collect:orca") {
-  collectOrca(db, values["orca-dir"]!);
+  collectOrca(db, values["orca-dir"]!, console.error, userConfig.issue_pattern);
 }
 if (cmd === "collect" || up || cmd === "collect:github") {
-  await collectGithub(db, repo, values.since!);
+  await collectGithub(db, repo, values.since!, console.error, userConfig.issue_pattern);
 }
 if (cmd === "collect" || up || cmd === "collect:ci") {
   const since = values["ci-since"] ?? new Date(Date.now() - 30 * 86400e3).toISOString().slice(0, 10);

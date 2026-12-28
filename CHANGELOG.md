@@ -5,6 +5,9 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- Issue keys are no longer hardcoded to `LIC-N`. Config `issue_pattern` (default
+  `[A-Z][A-Z0-9]+-\d+`) plus `#N` is used by GitHub collection, Orca dispatch refs and
+  attribution.
 - `compare` counts pull requests merged into the repository's base branch (most common
   `base_ref`, or `--base` / config `base`) instead of always using `staging`.
 - The HTML report (`yamazumi up`, `report --html`) renders when attribution ran and agent spend

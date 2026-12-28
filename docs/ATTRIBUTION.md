@@ -31,8 +31,9 @@ rule attributed each token, so coverage and confidence are visible, not hidden.
    as status sync and handoff).
 2. **Orchestrator dispatch** (strong): the orchestrator recorded that this session was the
    worker for a task, and the call falls inside that dispatch's time window. The task text
-   names the PR (or an issue that a PR declares as its primary issue). Adapter: Orca
-   (`collectors/orca.ts`, read-only).
+   names the PR (or an issue that a PR declares as its primary issue). Issue keys are `#N`
+   and the config value `issue_pattern` (default `[A-Z][A-Z0-9]+-\d+`, for example `ENG-42`).
+   Adapter: Orca (`collectors/orca.ts`, read-only).
 3. **Worktree** (strong): the call's `cwd` was seen by another call with a known branch
    (a worktree maps to one branch at a time) -> apply rule 1 to that branch.
 4. **Session** (medium): one PR holds >= 50% of the session's evidence (`pr-link` events,
