@@ -4,7 +4,7 @@
 import { blocksSvg, calendarSvg, flowSvg, gapSvg, pathSvg, rangeSvg, shiftSvg, type Flow } from "./charts.ts";
 import { outcomes } from "./outcomes.ts";
 import { FLOW_COLORS, spendFlows } from "./report-html.ts";
-import { ciSavings, type Savings, type SavingsConfig } from "./ci-savings.ts";
+import { fleetSavings, type Savings, type SavingsConfig } from "./ci-savings.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { changeDetails } from "./breakdown.ts";
@@ -18,7 +18,7 @@ import type { RunnerClass } from "./ci-cost.ts";
 const WEB = new URL("../web/", import.meta.url).pathname;
 
 export type ExploreChange = { n?: number; title?: string; why?: string; date: string; status: "merged" | "closed"; usd: number; direct: number; hours: number; lines: number; ci: number; tier?: string; area?: string; executor?: string };
-export type ExploreData = { repo: string; title: string; generated: string; live: boolean; demo: boolean; anonymous: boolean; metrics: TimelineMetric[]; months: TimelineMonth[]; rules: Record<string, number>; changes: ExploreChange[]; savings: Savings | null; flows: { from: string; flows: Flow[] }[]; colors: Record<string, string> };
+export type ExploreData = { repo: string; title: string; generated: string; live: boolean; demo: boolean; anonymous: boolean; metrics: TimelineMetric[]; months: TimelineMonth[]; rules: Record<string, number>; changes: ExploreChange[]; savings: Savings | null; savingsHosts: Savings[]; flows: { from: string; flows: Flow[] }[]; colors: Record<string, string> };
 
 /** `anonymous` leaves out the repository, PR numbers, titles, areas, executors and reasons. */
 export function exploreData(db: DatabaseSync, repo: string, prices: string, o: { months?: number; until?: string; fleet?: FleetPeriod[]; classes?: RunnerClass[]; savings?: SavingsConfig; rules?: Rule[]; title?: string; anonymous?: boolean; live?: boolean; explainTop?: number } = {}): ExploreData {
@@ -45,9 +45,10 @@ export function exploreData(db: DatabaseSync, repo: string, prices: string, o: {
     if (m && v != null) rules[m.key] = v;
   }
   const flows = months.map((m) => ({ from: m.from, flows: spendFlows(outcomes(db, repo, prices, m.from, m.to)).filter((f) => f.v > 0) })).filter((f) => f.flows.length);
-  const savings = o.savings ? ciSavings(db, repo, from, to, o.savings) : null;
-  if (savings && o.anonymous) savings.host = "server";
-  return { repo: o.anonymous ? "anonymous" : repo, title: o.title ?? (o.anonymous ? "Delivery, month by month" : `${repo.split("/")[1]}, month by month`), generated: new Date().toISOString(), live: !!o.live, demo: repo === DEMO_REPO, anonymous: !!o.anonymous, metrics: TIMELINE_METRICS, months, rules, changes, savings, flows, colors: FLOW_COLORS };
+  const savingsHosts = o.savings ? fleetSavings(db, repo, from, to, o.savings).map((r) => r.result).filter((s): s is Savings => !!s) : [];
+  if (o.anonymous) savingsHosts.forEach((s, i) => { s.host = i ? `server-${i + 1}` : "server"; });
+  const savings = savingsHosts[0] ?? null;
+  return { repo: o.anonymous ? "anonymous" : repo, title: o.title ?? (o.anonymous ? "Delivery, month by month" : `${repo.split("/")[1]}, month by month`), generated: new Date().toISOString(), live: !!o.live, demo: repo === DEMO_REPO, anonymous: !!o.anonymous, metrics: TIMELINE_METRICS, months, rules, changes, savings, savingsHosts, flows, colors: FLOW_COLORS };
 }
 
 const read = (f: string) => readFileSync(WEB + f, "utf8");
@@ -69,7 +70,7 @@ ${read("explore.css")}</style></head><body><div class="wrap">
 <section><h2>Output and cost, week by week</h2><p>Each point is a week, joined in order. Right is more merged pull requests per day; down is less agent spend per merged change. The red point is the latest; hollow points are weeks not finished or cut by the month.</p><div id="path" class="chart"></div></section>
 <section><h2>Every day</h2><p id="callead"></p><div id="cal" class="chart scroll"></div></section>
 <section id="flow"><h2>Where the agent spend went</h2><div class="controls"><label>Month <select id="flowm"></select></label></div><div id="flowsvg" class="chart"></div></section>
-<section id="savings"><h2>What CI would have cost on GitHub</h2><p id="svlead"></p><p id="svsum" role="status"></p><div id="svblocks" class="chart"></div><h3>Prices at other services</h3><div class="scroll"><table id="svprov"></table></div><p id="svprovnote" style="font-size:14px;margin-top:12px"></p><h3>Added up day by day</h3><div id="svgap" class="chart"></div><h3>What a thousand minutes cost on each runner</h3><div class="legend"><span><i style="background:#ED4824;border-radius:50%"></i>Our server</span><span><i style="background:#151B46;border-radius:50%"></i>GitHub, same size</span><span>Logarithmic scale</span></div><div id="svrange" class="chart"></div><details style="margin-top:14px"><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Runner</th><th class="r">Count</th><th class="r">vCPU / RAM</th><th class="r">Share of server</th><th class="r">Minutes</th><th class="r">Job, median / average</th><th class="r">Ours per minute, by share</th><th class="r">Ours per minute, effective</th><th class="r">GitHub per minute, same size</th></tr></thead><tbody id="svrows"></tbody></table></div></details><p id="svnote" style="font-size:14px;margin-top:12px"></p></section>
+<section id="savings"><h2>What CI would have cost on GitHub</h2><div class="controls" id="svhostwrap" hidden><label>Host <select id="svhost"></select></label></div><p id="svlead"></p><p id="svsum" role="status"></p><div id="svblocks" class="chart"></div><h3>Prices at other services</h3><div class="scroll"><table id="svprov"></table></div><p id="svprovnote" style="font-size:14px;margin-top:12px"></p><h3>Added up day by day</h3><div id="svgap" class="chart"></div><h3>What a thousand minutes cost on each runner</h3><div class="legend"><span><i style="background:#ED4824;border-radius:50%"></i>Our server</span><span><i style="background:#151B46;border-radius:50%"></i>GitHub, same size</span><span>Logarithmic scale</span></div><div id="svrange" class="chart"></div><details style="margin-top:14px"><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Runner</th><th class="r">Count</th><th class="r">vCPU / RAM</th><th class="r">Share of server</th><th class="r">Minutes</th><th class="r">Job, median / average</th><th class="r">Ours per minute, by share</th><th class="r">Ours per minute, effective</th><th class="r">GitHub per minute, same size</th></tr></thead><tbody id="svrows"></tbody></table></div></details><p id="svnote" style="font-size:14px;margin-top:12px"></p></section>
 <section id="rules"><h2>Rules</h2><p>Set the limit you accept for each metric. Weeks that break it turn red in every chart. Rules stay in this browser; download them as alerts.json to get the same checks from <code>yamazumi alerts</code>.</p><div class="scroll"><table class="rules"><thead><tr><th>Metric</th><th>Limit per week</th><th>Result</th></tr></thead><tbody id="rulebody"></tbody></table></div><div class="controls"><button id="save">Download alerts.json</button><button id="reset">Restore defaults</button></div></section>
 <section id="changes"><h2>The changes behind the numbers</h2><div class="controls"><input type="search" id="q" placeholder="Number or title" aria-label="Search changes">${pick("area", "Area")}${pick("tier", "Review tier")}${pick("executor", "Executor")}${pick("status", "Result")}<button id="clear">Clear filters</button></div><p id="count" role="status"></p>
 <div class="legend"><span><i style="background:#151B46;border-radius:50%"></i>Merged</span><span><i style="background:#ED4824;border-radius:50%"></i>Closed or reverted</span><span>Cost on a logarithmic scale</span></div><div id="scatter" style="margin-top:12px"></div>

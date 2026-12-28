@@ -37,13 +37,23 @@ export const poolOf = (runner: string) => runner.replace(/[-_.]?\d+$/, "");
 
 /** Host of a runner: a declared host whose `match` is in the name, else the pool with a short
  *  trailing pool tag dropped when other pools share that prefix ("ci-host-1-m" -> "ci-host-1"). */
+export function declaredHost(runner: string, hosts: HostSpec[]) {
+  return hosts.filter(({ match }) => {
+    if (!match) return false;
+    const at = runner.indexOf(match);
+    if (at < 0 || (at && /[a-z0-9]/i.test(runner[at - 1]))) return false;
+    const tail = runner.slice(at + match.length);
+    return !/^[a-z0-9]/i.test(tail) || (/[a-z]$/i.test(match) && /^\d+$/.test(tail));
+  }).sort((a, b) => b.match.length - a.match.length)[0];
+}
+
 export function hostResolver(runners: string[], hosts: HostSpec[] = []) {
   const pools = new Set(runners.map(poolOf));
   const stem = (p: string) => p.replace(/-[a-z]{1,3}$/, "");
   const shared = new Map<string, number>();
   for (const p of pools) if (stem(p) !== p) shared.set(stem(p), (shared.get(stem(p)) ?? 0) + 1);
   return (runner: string) => {
-    const h = hosts.find((x) => runner.includes(x.match));
+    const h = declaredHost(runner, hosts);
     if (h) return h.match;
     const p = poolOf(runner), s = stem(p);
     return s !== p && (shared.get(s) ?? 0) >= 2 ? s : p;
@@ -69,15 +79,26 @@ export function ciCapacity(db: DatabaseSync, repo: string, from: string, to: str
   }
 
   const self = jobs.filter((j) => j.hosted === 0 && j.runner_name && j.started_at && j.completed_at);
-  const samples = db.prepare(`SELECT ts, runner, status, busy FROM ci_runner_samples WHERE repo=? AND ts >= ? AND ts < ?`).all(repo, from, to) as any[];
+  const samples = db.prepare(`SELECT ts, runner, status, busy, labels FROM ci_runner_samples WHERE repo=? AND ts >= ? AND ts < ?`).all(repo, from, to) as any[];
   const hostOf = hostResolver([...self.map((j) => j.runner_name), ...samples.map((x) => x.runner)], cfg.hosts);
   // Per host and snapshot: runners online and busy.
-  const snaps = new Map<string, Map<string, { online: number; busy: number }>>();
+  const sizes = new Map<string, number>();
+  for (const j of self) {
+    const v = classOf(JSON.parse(j.labels ?? "[]"), j.runner_name, 0).vcpus;
+    if (v) sizes.set(j.runner_name, v);
+  }
+  const snaps = new Map<string, Map<string, { online: number; busy: number; assigned: number; unknown: number }>>();
   for (const x of samples) {
     const h = hostOf(x.runner), m = snaps.get(h) ?? snaps.set(h, new Map()).get(h)!;
-    const e = m.get(x.ts) ?? m.set(x.ts, { online: 0, busy: 0 }).get(x.ts)!;
+    const e = m.get(x.ts) ?? m.set(x.ts, { online: 0, busy: 0, assigned: 0, unknown: 0 }).get(x.ts)!;
     if (x.status === "online") e.online++;
-    if (x.busy) e.busy++;
+    if (x.busy) {
+      e.busy++;
+      const matched = classOf(JSON.parse(x.labels ?? "[]"), x.runner, 0);
+      const size = matched.key === "self-hosted" ? sizes.get(x.runner) : matched.vcpus;
+      if (size) e.assigned += size;
+      else e.unknown++;
+    }
   }
   const groups = new Map<string, any[]>();
   for (const j of self) { const h = hostOf(j.runner_name); (groups.get(h) ?? groups.set(h, []).get(h)!).push(j); }
@@ -114,21 +135,24 @@ export function ciCapacity(db: DatabaseSync, repo: string, from: string, to: str
     const vcpus = spec?.vcpus ?? (single ? period?.vcpus ?? null : null);
     const usdMonth = spec?.usd_month ?? (single ? period?.usd_month ?? null : null);
     const usd = usdMonth != null ? (usdMonth * 12 / 365) * days : null;
+    const assigned = hostSnaps.map(x => x.assigned + x.unknown * vcpusPerBusy);
+    const assignedP95 = p95 == null ? null : q(assigned, 0.95);
+    const demand = assignedP95 ?? meanBusy * vcpusPerBusy;
     const level = p95 ?? meanBusy, label = p95 != null ? "P95" : "on average";
-    const occ = runners ? level / runners : null, dem = vcpus ? (level * vcpusPerBusy) / vcpus : null;
-    const need = p95 != null ? { runners: Math.ceil(p95 / target), vcpus: Math.ceil((p95 * vcpusPerBusy) / target) } : null;
-    const verdict = dem != null && dem > 1 ? `CPU oversubscribed ${label} (${(level * vcpusPerBusy).toFixed(0)} vCPUs wanted of ${vcpus})`
+    const occ = runners ? level / runners : null, dem = vcpus ? demand / vcpus : null;
+    const need = p95 != null ? { runners: Math.ceil(p95 / target), vcpus: Math.ceil(demand / target) } : null;
+    const verdict = (p95 != null && hostSnaps.some(x=>x.unknown) ? "Estimated missing sizes. " : "") + (dem != null && dem > 1 ? `CPU oversubscribed ${label} (${demand.toFixed(0)} vCPUs wanted of ${vcpus})`
       : occ != null && occ > target ? `runner slots tight ${label} (${level.toFixed(1)} busy of ${runners})`
       : p95 != null && occ != null && occ < 0.3 && (dem == null || dem < 0.3) ? `oversized: P95 uses ${(100 * Math.max(dem ?? 0, occ)).toFixed(0)}% of the host`
       : source === "estimate" ? `${meanBusy.toFixed(1)} of ${runners} runners busy on average; take runner snapshots for P95 and peak`
       : vcpus == null ? `declare the host's vCPUs to check CPU headroom`
-      : "headroom at P95";
+      : "headroom at P95");
     hosts.push({
       host, pools: [...new Set(js.map((j) => poolOf(j.runner_name)))].sort(), runnersObserved, runnersDeclared, vcpus,
       activeFrom: new Date(t0).toISOString().slice(0, 10), activeTo: new Date(t1).toISOString().slice(0, 10), days, jobs: js.length,
       runnerHours: runnerMin / 60, cpuHours: cpuTotal / 60,
       busy: { mean: meanBusy, p50: source === "snapshots" ? q(busySnaps, 0.5) : null, p95, peak }, vcpusPerBusy,
-      cpuDemand: { mean: meanBusy * vcpusPerBusy, p95: p95 != null ? p95 * vcpusPerBusy : null, peak: peak != null ? peak * vcpusPerBusy : null },
+      cpuDemand: { mean: p95 == null ? demand : assigned.reduce((a,b)=>a+b,0)/assigned.length, p95: assignedP95, peak: peak == null ? null : assigned.reduce((a,b)=>Math.max(a,b),0) },
       occupancyP95: occ, cpuDemandP95: dem, waitP50Min: q(waits, 0.5), waitP90Min: q(waits, 0.9), source, snapshots: hostSnaps.length,
       usdMonth, usdPerBusyRunnerHour: usd != null && runnerMin ? usd / (runnerMin / 60) : null, usdPerCpuHour: usd != null && cpuTotal ? usd / (cpuTotal / 60) : null,
       need, verdict,

@@ -272,3 +272,18 @@ the window** is completed and every conclusion is `success`. Timed-out, failed,
 cancelled and skipped groups stay out of the green percentiles. A group with a run still
 in progress is omitted. Failure and cancellation shares may overlap. Runs of the same
 SHA that fall in different `compare` windows are grouped inside each window.
+
+### Interpreting estimates
+
+CLI, MCP, the PDF and the interactive report list each configured host. A declared host
+name matches a complete runner token separated by punctuation. The longest match wins,
+so `ci-host-1` does not claim `ci-host-10`.
+
+The sampling margin assumes representative runs within workflow weeks. It is missing
+when a non-census stratum has fewer than two observations, including a week with no
+sampled runs. Unsampled weeks cannot contribute a measured total. Compare against
+`--ci-job-sample 1` periodically.
+
+Snapshot vCPU percentiles sum busy runner sizes at each timestamp. A runner whose size
+is unknown uses that host's average job vCPUs, and the verdict says the sizes were
+estimated. These figures are assigned vCPUs, not measured CPU consumption.

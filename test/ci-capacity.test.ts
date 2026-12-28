@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDb } from "../src/db.ts";
-import { ciCapacity, hostResolver, poolOf } from "../src/ci-capacity.ts";
+import { ciCapacity, declaredHost, hostResolver, poolOf } from "../src/ci-capacity.ts";
 import { ciCost } from "../src/ci-cost.ts";
 import { monthRows, monthsBack } from "../src/months.ts";
 import { attribute } from "../src/attribute.ts";
@@ -88,4 +88,38 @@ test("months: the last n calendar months, the current one to date, with coverage
   assert.equal(m.opened, 2); assert.equal(m.merged, 1); assert.equal(m.closedUnmerged, 1);
   assert.equal(m.closedShare, 0.5); assert.equal(m.leadP50h, 24);
   assert.equal(m.ciCovered, false);
+});
+
+test("snapshot percentiles use concurrent assigned sizes", () => {
+  const db = ledger(60);
+  const h = ciCapacity(db,REPO,"2026-01-05","2026-01-06",{
+    ...cfg,classes:[{name:"large",pattern:"^h-a[234]$",vcpus:8,kind:"self-hosted"}, ...cfg.classes]
+  }).hosts[0];
+  assert.equal(h.cpuDemand.p95,28);
+  db.close();
+});
+
+test("a declared host matches a complete runner token, longest name first", () => {
+  const hosts = [{ match: "ci-host-1" }, { match: "ci-host-10" }];
+  assert.equal(declaredHost("ci-host-1-h1", hosts)?.match, "ci-host-1");
+  assert.equal(declaredHost("ci-host-10-h1", hosts)?.match, "ci-host-10");
+  assert.equal(declaredHost("xci-host-1", hosts), undefined);
+});
+
+test("unknown snapshot sizes use the host job average and say so", () => {
+  const db = ledger(60);
+  db.exec("UPDATE ci_runner_samples SET runner='mystery-1', labels='[]' WHERE runner='h-a4'");
+  const h = ciCapacity(db, REPO, "2026-01-05", "2026-01-06", cfg).hosts[0];
+  assert.match(h.verdict, /Estimated missing sizes/);
+  assert.ok(h.cpuDemand.p95 != null);
+  db.close();
+});
+
+test("a synthetic census of equally sized runners reports assigned vCPUs", () => {
+  const db = ledger(60);
+  db.exec("UPDATE ci_runner_samples SET busy=1");
+  const h = ciCapacity(db, REPO, "2026-01-05", "2026-01-06", cfg).hosts[0];
+  assert.equal(h.busy.p95, 4);
+  assert.equal(h.cpuDemand.p95, 16);
+  db.close();
 });

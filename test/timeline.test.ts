@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { openDb } from "../src/db.ts";
 import { buildDemo, DEMO_REPO } from "../src/demo.ts";
 import { exploreData, exploreHtml } from "../src/explore-html.ts";
+import { fleetSavings } from "../src/ci-savings.ts";
 import { monthRows } from "../src/months.ts";
 import { exportChanges } from "../src/export-changes.ts";
 import { panelSvg, timeline, TIMELINE_METRICS, weeksOfMonth } from "../src/timeline.ts";
@@ -69,4 +70,27 @@ test("the local server serves the explorer, caches it and opens an event stream"
   const ctl = new AbortController(), ev = await fetch(base + "/events", { signal: ctl.signal });
   assert.equal(ev.headers.get("content-type"), "text/event-stream");
   ctl.abort(); s.closeAllConnections(); s.close();
+});
+
+test("the interactive report carries every priced CI host", () => {
+  const savings = {
+    hosts: [
+      { match: "ci-host-1", from: "2026-01-01", vcpus: 8, usd_month: 200 },
+      { match: "ci-host-10", from: "2026-01-01", vcpus: 8, usd_month: 200 },
+    ],
+    classes: [
+      { name: "heavy", pattern: "^ci-host-1", kind: "self-hosted" as const, vcpus: 4 },
+      { name: "heavy-10", pattern: "^ci-host-10", kind: "self-hosted" as const, vcpus: 4 },
+    ],
+  };
+  const local = openDb(":memory:");
+  buildDemo(local, { weeks: 4, end: "2026-03-20" });
+  local.exec("UPDATE ci_jobs SET runner_name='ci-host-1-h1', hosted=0 WHERE job_id % 2 = 0");
+  local.exec("UPDATE ci_jobs SET runner_name='ci-host-10-h1', hosted=0 WHERE job_id % 2 = 1");
+  const d = exploreData(local, DEMO_REPO, PRICES, { until: "2026-03-20", savings });
+  assert.ok(d.savingsHosts.length >= 1);
+  assert.deepEqual(d.savingsHosts.map((s) => s.host).sort(), fleetSavings(local, DEMO_REPO, d.months[0].from, d.months.at(-1)!.to, savings).filter((r) => r.result).map((r) => r.host).sort());
+  const html = exploreHtml(d);
+  assert.match(html, /id="svhost"/);
+  local.close();
 });

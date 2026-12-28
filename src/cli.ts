@@ -30,7 +30,7 @@ import { serveMcp } from "./mcp.ts";
 import { buildDemo, DEMO_REPO } from "./demo.ts";
 import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
-import { ciSavings, ciSavingsMarkdown } from "./ci-savings.ts";
+import { fleetSavings, ciSavingsMarkdown } from "./ci-savings.ts";
 import { ciCapacity, ciCapacityMarkdown } from "./ci-capacity.ts";
 import { halfMonthsBack, monthRows, monthsBack, monthsMarkdown, periodRows, spansBack } from "./months.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
@@ -397,7 +397,9 @@ if (cmd === "ci-cost") {
   console.log("\n## Self-hosted capacity\n\n" + ciCapacityMarkdown(ciCapacity(db, repo, values.from!, values.to!, ciCfg)));
 }
 if (cmd === "ci-savings") {
-  console.log(ciSavingsMarkdown(ciSavings(db, repo, values.from!, values.to!, ciCfg)));
+  const reports = fleetSavings(db, repo, values.from!, values.to!, ciCfg);
+  if (!reports.length) console.log(ciSavingsMarkdown(null));
+  for (const {host,result} of reports) console.log(result ? ciSavingsMarkdown(result) : host + ": missing price, capacity or observed jobs.");
 }
 if (cmd === "months") {
   const periods = values["half-months"] ? halfMonthsBack(Number(values.months)) : values["by-days"] ? spansBack(Number(values["by-days"]), Number(values.months)) : null;

@@ -19,7 +19,7 @@
 // error of the same-size total. Jobs cancelled before a runner took them never ran.
 import type { DatabaseSync } from "node:sqlite";
 import { runnerClassifier, sampleScale, weekOf, type RunnerClass } from "./ci-cost.ts";
-import type { HostSpec } from "./ci-capacity.ts";
+import { declaredHost, type HostSpec } from "./ci-capacity.ts";
 import { GITHUB, OTHERS, PRICES_CHECKED, PRICES_MAX_AGE_DAYS, pricesStale, sizeFor } from "./runner-prices.ts";
 
 export const GITHUB_LINUX = GITHUB.sizes.map((s) => ({ ...s, name: `${s.vcpus}-core${s.vcpus === 1 ? " (slim)" : ""}` }));
@@ -34,7 +34,7 @@ export type SavingsClass = {
 export type SavingsProvider = { name: string; billing: "minute" | "second"; source: string; note: string | null; usdPerMin: (number | null)[]; usd: number | null }; // usdPerMin: one per class, in the order of `classes`
 export type Savings = {
   host: string; from: string; to: string; days: number; vcpus: number; usdMonth: number; ownUsd: number; minutes: number; jobs: number; sampledRuns: number;
-  used: number; classes: SavingsClass[]; sameSize: number; requested: number; margin: number; excludedMinutes: number; unsampledDays: string[];
+  used: number; classes: SavingsClass[]; sameSize: number; requested: number; margin: number | null; coverage: { stratum: string; runs: number; sampled: number }[]; excludedMinutes: number; unsampledDays: string[];
   byDay: { d: string; own: number; sameSize: number }[]; // jobs by the day their run started
   others: SavingsProvider[]; pricesChecked: string; pricesStale: boolean;
 };
@@ -46,16 +46,25 @@ function typical(xs: [number, number][]) {
   return { avgJobMin: xs.reduce((a, [v, w]) => a + v * w, 0) / total, p50JobMin: xs.sort((a, b) => a[0] - b[0]).find(([, w]) => (seen += w) >= total / 2)![0] };
 }
 
-export function ciSavings(db: DatabaseSync, repo: string, from: string, to: string, cfg: SavingsConfig): Savings | null {
-  const h = cfg.hosts?.find((x) => x.vcpus && x.usd_month);
+export function fleetSavings(db: DatabaseSync, repo: string, from: string, to: string, cfg: SavingsConfig) {
+  const names = new Set<string>();
+  return (cfg.hosts ?? []).map(host => {
+    if (!host.match || names.has(host.match)) throw new Error("Host names must be unique and non-empty");
+    names.add(host.match);
+    return { host: host.match, result: host.vcpus && host.usd_month ? ciSavings(db, repo, from, to, cfg, host) : null };
+  });
+}
+
+export function ciSavings(db: DatabaseSync, repo: string, from: string, to: string, cfg: SavingsConfig, selected?: HostSpec): Savings | null {
+  const h = selected ?? cfg.hosts?.find((x) => x.vcpus && x.usd_month);
   if (!h) return null;
   if (h.from && h.from > from) from = h.from; // the price only holds since the server exists
   if (from >= to) return null;
   const classOf = runnerClassifier(cfg.classes), { scaleOf } = sampleScale(db, repo, from, to);
   const jobs = db.prepare(`SELECT r.run_id, r.workflow, substr(r.created_at, 1, 10) d, j.name, j.labels, j.runner_name,
       max(0, round((julianday(j.completed_at) - julianday(j.started_at)) * 86400) / 60) m
-    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at >= ? AND r.created_at < ? AND j.runner_name LIKE ? AND j.started_at IS NOT NULL AND j.completed_at IS NOT NULL`)
-    .all(repo, from, to, `%${h.match}%`) as any[];
+    FROM ci_jobs j JOIN ci_runs r USING(repo, run_id) WHERE r.repo=? AND r.created_at >= ? AND r.created_at < ? AND r.status='completed' AND r.jobs_sampled=1 AND j.hosted=0 AND instr(j.runner_name, ?) > 0 AND j.started_at IS NOT NULL AND j.completed_at IS NOT NULL`)
+    .all(repo, from, to, h.match).filter(j => declaredHost(String(j.runner_name),cfg.hosts ?? [])?.match === h.match) as any[];
   if (!jobs.length) return null;
   const days = (Date.parse(to) - Date.parse(from)) / 864e5, perDay = (h.usd_month! * 12) / 365, ownUsd = perDay * days;
   const fullVcpuMin = perDay / (h.vcpus! * 1440);
@@ -82,6 +91,8 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   const sampled = db.prepare(`SELECT workflow, substr(created_at, 1, 10) d, count(*) N, sum(jobs_sampled) n FROM ci_runs WHERE repo=? AND created_at >= ? AND created_at < ? AND status='completed' GROUP BY 1, 2`).all(repo, from, to) as any[];
   const strata = new Map<string, { N: number; n: number }>();
   for (const r of sampled) { const k = r.workflow + "|" + weekOf(r.d), s = strata.get(k) ?? strata.set(k, { N: 0, n: 0 }).get(k)!; s.N += r.N; s.n += r.n; }
+  const coverage = [...strata].map(([stratum, {N,n}]) => ({ stratum, runs: N, sampled: n }));
+  const insufficient = coverage.some(s => s.sampled < s.runs && s.sampled < 2);
   let variance = 0;
   for (const [k, g] of perRun) {
     const { N, n } = strata.get(k)!, xs = [...g.values()], mean = xs.reduce((a, x) => a + x, 0) / n;
@@ -97,7 +108,7 @@ export function ciSavings(db: DatabaseSync, repo: string, from: string, to: stri
   for (const r of sampled) byDay.set(r.d, (byDay.get(r.d) ?? 0) + r.n);
   return {
     host: h.match, from, to, days, vcpus: h.vcpus!, usdMonth: h.usd_month!, ownUsd, minutes: classes.reduce((a, c) => a + c.minutes, 0), jobs: classes.reduce((a, c) => a + c.jobs, 0),
-    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, sameSize, requested, margin: 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
+    sampledRuns: sampled.reduce((a, r) => a + r.n, 0), used: cpu / (h.vcpus! * 1440 * days), classes, sameSize, requested, coverage, margin: insufficient ? null : 1.96 * Math.sqrt(variance), excludedMinutes, unsampledDays: [...byDay].filter(([, n]) => !n).map(([d]) => d).sort(), byDay: [...daily.values()],
     others, pricesChecked: PRICES_CHECKED, pricesStale: pricesStale(),
   };
 }
@@ -121,7 +132,7 @@ export function ciSavingsMarkdown(s: Savings | null): string {
     ...s.others.map((p) => `| ${p.name} | ${p.usdPerMin.map((x) => (x == null ? "–" : usd(x, 3))).join(" | ")} | ${BILLING[p.billing]} |`), "",
     `Prices read on ${s.pricesChecked}. ${s.others.map((p) => `${p.name}: ${p.note ?? ""} ${p.source}`).join(" ")}`,
     s.pricesStale ? `**These prices are more than ${PRICES_MAX_AGE_DAYS} days old.** Review config/runner-prices.json.` : "",
-    `Sampling error: ±${usd(s.margin)} for the period (95%). ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of every service's side.`,
+    `Sampled ${s.sampledRuns}/${s.coverage.reduce((a,x)=>a+x.runs,0)} completed runs. ${s.margin == null ? "Sampling uncertainty unavailable. Under-sampled workflow weeks: " + s.coverage.filter(x=>x.sampled<x.runs && x.sampled<2).map(x=>x.stratum).join(", ") : "Approximate sampling margin under representative sampling: ±"+usd(s.margin,2)+" (95%)."} ${n0(s.excludedMinutes)} minutes of excluded jobs are left out of every service's side.`,
     `Some jobs ran on a larger runner than they asked for. At the size each one asks for, GitHub would charge ${usd(s.requested)}.`,
     s.unsampledDays.length ? `No job detail for ${s.unsampledDays.join(", ")}: estimated from the rest of the week.` : "",
     "Assumes the same jobs would run for the same time everywhere. Server administration is not included. Plan fees and included usage are left out for every service."].filter((x, i, a) => x || a[i - 1]).join("\n");
