@@ -98,6 +98,7 @@ const { values, positionals } = parseArgs({
     cut: { type: "string" },                            // compare: ISO time of the change
     "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
     "span-hours": { type: "string", default: "24" },    // compare: window length on each side
+    base: { type: "string" },                           // compare: merge target (default: config.base, else the most common PR base_ref)
     reserve: { type: "string", default: "1500" },       // leave this much GitHub quota untouched
     "dataroom-dir": { type: "string" },
     alerts: { type: "string", default: join(homedir(), ".config/yamazumi/alerts.json") }, // alert rules and optional webhook
@@ -469,8 +470,8 @@ if (cmd === "ui") {
 }
 if (cmd === "compare") {
   const cut = values.cut ?? (values["cut-after-prs"] ? cutAfterPrs(db, repo, values["cut-after-prs"].split(",").map(Number)) : undefined);
-  if (!cut) throw new Error("usage: yamazumi compare --repo owner/name (--cut 2026-12-20T10:15:00Z | --cut-after-prs 1,2,3) [--span-hours 24]");
-  console.log(compare(db, repo, cut, Number(values["span-hours"])));
+  if (!cut) throw new Error("usage: yamazumi compare --repo owner/name (--cut 2026-12-20T10:15:00Z | --cut-after-prs 1,2,3) [--span-hours 24] [--base main]");
+  console.log(compare(db, repo, cut, Number(values["span-hours"]), values.base ?? userConfig.base));
 }
 if (cmd === "export:devlake") {
   await exportDevlake(db, repo, values.prices!, values["devlake-env"]!);

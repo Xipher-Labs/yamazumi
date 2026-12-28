@@ -83,10 +83,11 @@ host. Better signals, from the reference codebase:
 
 ## Before / after a change
 
-`compare --cut <ISO time> [--span-hours 24]` puts the same-length windows on each side of a
+`compare --cut <ISO time> [--span-hours 24] [--base main]` puts the same-length windows on each side of a
 change (a CI fix, a queue policy) side by side: merge-group minutes, failed and cancelled
 groups, PRs merged per hour, queue yield, manual removals, runner wait and runner hours per
-merged PR. Throughput is shown per clock hour and per hour with at least one PR in the
+merged PR. Merged-PR counts use `--base`, else `base` in `~/.config/yamazumi/config.json`,
+else the most common pull-request `base_ref` in the ledger. Throughput is shown per clock hour and per hour with at least one PR in the
 queue. `--cut-after-prs 1,2,3` sets the cut at the last merge of a list of PRs and refuses
 while any is unmerged. Short windows are noisy, and a window can merge PRs that entered the queue
 before it, so yield can exceed 1. Compare at least a week on each side before concluding.

@@ -85,7 +85,15 @@ export function cutAfterPrs(db: DatabaseSync, repo: string, numbers: number[]): 
   return rows.map((r) => r.at!).sort().at(-1)!;
 }
 
-export function compare(db: DatabaseSync, repo: string, cut: string, spanHours: number, base = "staging"): string {
+/** Most common pull-request base in the ledger, which is the repository default branch for a trunk flow. */
+export function inferBase(db: DatabaseSync, repo: string): string {
+  const row = db.prepare(`SELECT base_ref b, count(*) n FROM prs WHERE repo=? AND base_ref IS NOT NULL AND base_ref <> ''
+    GROUP BY 1 ORDER BY n DESC, b LIMIT 1`).get(repo) as { b: string } | undefined;
+  return row?.b ?? "main";
+}
+
+export function compare(db: DatabaseSync, repo: string, cut: string, spanHours: number, base?: string): string {
+  base ??= inferBase(db, repo);
   const cutMs = Date.parse(cut);
   const afterH = Math.min(spanHours, (Date.now() - cutMs) / 3600e3);
   if (afterH <= 0) throw new Error(`cut ${cut} is in the future`);
