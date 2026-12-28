@@ -23,7 +23,7 @@ export type ChangeRow = { id: string; date: string; repo: string; direct_usd: nu
 const REVERT = /^Revert\b/i;
 const PR_REF = /#(\d+)/g;
 
-export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; asOf?: string } = {}): ChangeRow[] {
+export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; asOf?: string; unpricedPrs?: Set<number> } = {}): ChangeRow[] {
   const missing = ["call_attr", "coord_alloc"].filter((t) => !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(t));
   if (missing.length) throw new NoAttributionError();
   const price = loadPricer(pricesPath);
@@ -55,7 +55,7 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
       WHERE a.rule IN ('1-branch','2-orca-dispatch','3-worktree','4-session') AND a.pr_number IS NOT NULL
       AND julianday(c.ts)<=julianday(?) GROUP BY a.pr_number, c.model`).all(asOf) as any[]) {
     const usd = price(r);
-    if (usd == null) unpriced += r.calls;
+    if (usd == null) { unpriced += r.calls; opts.unpricedPrs?.add(r.n); }
     add(r.n, "direct", usd ?? 0, r.output_tokens);
   }
   const coordSessions = db.prepare(`SELECT c.tool, c.session_id, c.model, ${sums}
@@ -69,8 +69,10 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
   for (const r of coordSessions) {
     const usd = price(r);
     if (usd == null) unpriced += r.calls;
-    for (const { n, share } of shares.get(r.tool + "\t" + r.session_id) ?? [])
+    for (const { n, share } of shares.get(r.tool + "\t" + r.session_id) ?? []) {
+      if (usd == null) opts.unpricedPrs?.add(n);
       add(n, "coord", (usd ?? 0) * share, Math.round(r.output_tokens * share));
+    }
   }
   if (unpriced) console.error(`[changes] ${unpriced} calls have no price for their model; left out of the dollar columns`);
 

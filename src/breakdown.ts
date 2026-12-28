@@ -20,7 +20,7 @@ export type ChangeDetail = ChangeRow & {
   executor: string | null; author: string | null; lines: number; ci_runs: number; ci_runner_h: number; ci_usd: number | null;
 };
 
-export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; fleet?: FleetPeriod[]; classes?: RunnerClass[] } = {}): ChangeDetail[] {
+export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; fleet?: FleetPeriod[]; classes?: RunnerClass[]; unpricedPrs?: Set<number> } = {}): ChangeDetail[] {
   const rows = exportChanges(db, repo, pricesPath, opts);
   const price = loadPricer(pricesPath);
   const confident = new Map<number, number>();
