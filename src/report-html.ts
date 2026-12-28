@@ -129,9 +129,13 @@ export type HtmlReportOpts = { from: string; to: string; prices: string; fleet?:
 
 export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): string {
   const name = repo.split("/")[1];
+  // Zero agent spend is a real result (empty ledger, or a period with no priced calls).
+  // Only a missing attribution table means `attribute` has never run.
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='call_attr'").get()) {
+    throw new Error("No attribution yet. Run `yamazumi collect --repo owner/name` and `yamazumi attribute --repo owner/name` first.");
+  }
   const out = outcomes(db, repo, o.prices, o.from, o.to);
   const T = out.total;
-  if (!T) throw new Error("No attribution yet. Run `yamazumi collect --repo owner/name` and `yamazumi attribute --repo owner/name` first.");
   const merged = sumOf(out, ":merged"), open = sumOf(out, ":open"), closed = sumOf(out, ":closed"), reverted = sumOf(out, ":reverted");
   const noPr = sumOf(out, "unattr:") + (out.buckets["coord:unallocated"] ?? 0);
   const direct = sumOf(out, "direct:");
@@ -263,7 +267,7 @@ export function htmlReport(db: DatabaseSync, repo: string, o: HtmlReportOpts): s
     const why = top.map((c) => { try { return explainChange(db, repo, c.number, o.prices, { periods: o.fleet, classes: o.classes }); } catch { return null; } });
     page("Outliers", "The most expensive merged changes, and why", `<table class="out"><tr><th>Change</th><th>What it was</th><th>Rigor</th><th class="r">Agent USD</th><th class="r">CI USD</th><th>Why it cost more</th></tr>
       ${top.map((c, i) => { const e = why[i]; return `<tr><td>#${c.number}</td><td>${esc((e?.title ?? "").replace(/^\[[A-Z]+\]\s*-[A-Z-]+-\s*/, "").slice(0, 70))}</td>
-        <td>${esc([c.tier ? "Tier " + c.tier : "", e?.priority ?? "", e?.area ?? ""].filter(Boolean).join(" · "))}</td><td class="r">${usd(c.agent_usd)}<div class="dbar" style="width:${((100 * c.agent_usd) / top[0].agent_usd).toFixed(0)}%"></div></td><td class="r">${e?.ciUsd != null ? usd(e.ciUsd, 2) : "–"}</td>
+        <td>${esc([c.tier ? "Tier " + c.tier : "", e?.priority ?? "", e?.area ?? ""].filter(Boolean).join(" · "))}</td><td class="r">${usd(c.agent_usd)}<div class="dbar" style="width:${top[0].agent_usd ? ((100 * c.agent_usd) / top[0].agent_usd).toFixed(0) : 0}%"></div></td><td class="r">${e?.ciUsd != null ? usd(e.ciUsd, 2) : "–"}</td>
         <td>${esc((e?.drivers ?? []).map((d) => d.replace(/:.*$/, "").replace(/\.$/, "")).join("; "))}</td></tr>`; }).join("")}</table>
       <p class="lead" style="margin-top:4mm">Coordination is the share of orchestrating and coordinating sessions allocated to the change by how much attention they gave it. Run <i>yamazumi explain --pr N</i> for the sessions and token mix behind each row.</p>`);
   }
