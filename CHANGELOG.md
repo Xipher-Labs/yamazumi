@@ -5,6 +5,8 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `ci-backfill-jobs` lists sampled runs that still have exactly 100 stored jobs. Dry-run is the
+  default. `--apply` only resets `jobs_sampled` so the next collect retries those runs.
 - **Metric change:** `compare` counts a merge group as green only when every observed run of
   that SHA in the window completed with `success`. Timed-out, failed, cancelled and still-running
   groups stay out of green latency. `collect:ci` pages through every job of a sampled run and
