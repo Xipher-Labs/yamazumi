@@ -5,6 +5,8 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- npm publish readiness: `prepublishOnly` builds and tests, and a `v*` tag workflow publishes
+  `yamazumi` with provenance. This is the first npm release; the package is not on the registry yet.
 - `ci-savings` also prices the same jobs at Depot, Blacksmith and Ubicloud, with a table of prices
   per minute, in the command, the PDF, the interactive report and the MCP tool. Prices, sources
   and the date they were read live in `config/runner-prices.json`. They are reviewed every quarter:
@@ -98,7 +100,7 @@ always called out, because they change the numbers.
 
 ## 0.1.0 — 2026-12-20
 
-First public version, published to npm as `yamazumi`.
+First public version. This is the first npm release of `yamazumi`.
 
 - Collection:
   - agentsview (50+ agents);

@@ -29,6 +29,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "prepack": "node scripts/build.mjs",
+    "prepublishOnly": "npm run build && npm test",
     "test": "node --test test/*.test.ts && cd web && node build.cjs && node test-ui.cjs",
     "start": "node src/cli.ts"
   },
@@ -60,6 +61,6 @@
   ],
   "publishConfig": {
     "access": "public",
-    "provenance": false
+    "provenance": true
   }
 }
