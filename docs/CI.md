@@ -287,3 +287,24 @@ sampled runs. Unsampled weeks cannot contribute a measured total. Compare agains
 Snapshot vCPU percentiles sum busy runner sizes at each timestamp. A runner whose size
 is unknown uses that host's average job vCPUs, and the verdict says the sizes were
 estimated. These figures are assigned vCPUs, not measured CPU consumption.
+
+### Measured host signals
+
+Run `yamazumi ci-telemetry --telemetry signals.json --from 2026-01-01 --to 2026-01-08`.
+The command reads a local JSON object and does not open the ledger. Each key is a
+Prometheus `query_range` response. Aggregate to one series per host or instance, with
+equal time steps. The summary reports the inferred step, whether samples sit on that
+grid from `--from`, and how many timestamps are missing between observed samples.
+
+For `busyCores` use
+`sum by(instance)(rate(node_cpu_seconds_total{mode=~"user|system|nice|irq|softirq"}[5m]))`.
+For `cpuPressure` use `rate(node_pressure_cpu_waiting_seconds_total[5m])`.
+Other optional keys are `ioPressure`, `memoryPressure`, `throttle`, `steal` and
+`cacheHits` (ratios), `diskLatency` (seconds), `network` (bytes/s), `peakRss` (bytes),
+`cpuRate` (CPU seconds/s) and `oomIncrease` (events per query window). Counters are
+not summed over overlapping windows. `missing` counts invalid returned values.
+No server credentials or remote requests are required. Compare with `ci-capacity`
+over the same range before changing runner counts.
+
+Still open: an optional live Prometheus query, attribution of samples to cgroups or
+jobs, and correlation of host pressure with merge-queue waits.
