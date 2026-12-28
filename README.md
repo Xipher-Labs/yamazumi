@@ -83,6 +83,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 | `ci-capacity` | Self-hosted sizing: runners, busy runners, occupancy, vCPU demand, cost per busy runner-hour |
 | `ci-telemetry --telemetry FILE` | Summarize a local Prometheus `query_range` export: host CPU, pressure and related signals |
 | `economics [--economics FILE]` | Experimental cohort costs: API equivalents, allocated cash, CI, rework and observational windows |
+| `snapshot --out DIR --revision SHA` | Local SQLite checkpoint with the price book, fleet config and SHA-256 hashes |
 | `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
 | `months [--months 3]` | Calendar months side by side, with how much agent data each month has |
 | `ui` | The local dashboard alone, without collecting (`up --no-serve` collects without it) |
@@ -189,3 +190,16 @@ with comparable task complexity for marginal rates. These are observational diff
 Model and concurrency cohorts cannot establish causal effects. Units are USD and hours.
 Invoice totals, when supplied, are allocated across the cohort and checked against that
 same cash amount. They are not added on top of API equivalents.
+
+## Reproducible local checkpoints
+
+Use `yamazumi snapshot --repo org/app --revision "$(git rev-parse HEAD)" --out new-directory`
+from the Yamazumi checkout with the matching build. The revision is operator supplied.
+The SQLite backup contains **all repositories and private metadata in that database**.
+Keep it local. Each checkpoint includes the price book, fleet config, runtime version
+and SHA-256 hashes. The manifest records file names only, never the source paths of the
+database, price book or fleet file. Keep the economics annotations separately alongside
+the report. For replay use a writable copy of ledger.db with --db, --prices and --ci-fleet,
+the same code revision, original dates and observation cutoff. File permissions
+discourage edits but do not make a checkpoint tamper-proof. A checkpoint is a local
+copy, not an immutable event log.
