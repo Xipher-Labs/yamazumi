@@ -1,16 +1,23 @@
 import type { ChangeDetail } from "./breakdown.ts";
 
+export type EvidenceKind = "measured" | "estimated" | "manual";
 export type Link = {
   initiative?: string; feature?: string; task?: string; model?: string; agents?: number;
   correctionOf?: number; evidence?: "confirmed" | "inferred"; complexity?: string;
   marginalUsd?: number; interventions?: number; retries?: number;
 };
 export type Window = { stratum: string; agents: number; kept: number; hours: number; usd: number; from?: string; to?: string };
-export type Inputs = { actualAgentUsd?: number; changes?: Record<string, Link>; windows?: Window[] };
+export type InvoiceLine = { label: string; usd: number };
+export type Invoice = { usd: number; lines?: InvoiceLine[] };
+export type Inputs = { actualAgentUsd?: number; invoice?: Invoice; changes?: Record<string, Link>; windows?: Window[] };
 
-const TOP = new Set(["actualAgentUsd", "changes", "windows"]);
+const TOP = new Set(["actualAgentUsd", "invoice", "changes", "windows"]);
 const LINK = new Set(["initiative", "feature", "task", "model", "agents", "correctionOf", "evidence", "complexity", "marginalUsd", "interventions", "retries"]);
 const WINDOW = new Set(["stratum", "agents", "kept", "hours", "usd", "from", "to"]);
+const INVOICE = new Set(["usd", "lines"]);
+const LINE = new Set(["label", "usd"]);
+const STRINGS = ["initiative", "feature", "task", "model", "complexity"] as const;
+const AMOUNTS = ["marginalUsd", "interventions", "retries"] as const;
 
 function amount(n: number | undefined) {
   if (n === undefined) return null;
@@ -23,17 +30,47 @@ function rejectUnknown(obj: Record<string, unknown>, allowed: Set<string>, where
   if (extra.length) throw new Error(`Unknown ${where} field: ${extra.join(", ")}`);
 }
 
+function finite(n: unknown, name: string) {
+  if (typeof n !== "number" || !Number.isFinite(n)) throw new Error(`${name} must be a finite number`);
+  return n;
+}
+
+function nonNegative(n: unknown, name: string) {
+  const v = finite(n, name);
+  if (v < 0) throw new Error(`${name} must be a non-negative number`);
+  return v;
+}
+
 export function parseEconomicsInput(raw: unknown): Inputs {
   if (raw == null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Economics input must be an object");
   const input = raw as Record<string, unknown>;
   rejectUnknown(input, TOP, "economics");
-  if (input.actualAgentUsd !== undefined) amount(input.actualAgentUsd as number);
+  if (input.actualAgentUsd !== undefined) nonNegative(input.actualAgentUsd, "actualAgentUsd");
+  if (input.invoice !== undefined) {
+    if (typeof input.invoice !== "object" || input.invoice == null || Array.isArray(input.invoice)) throw new Error("invoice must be an object");
+    const invoice = input.invoice as Record<string, unknown>;
+    rejectUnknown(invoice, INVOICE, "invoice");
+    nonNegative(invoice.usd, "invoice.usd");
+    if (invoice.lines !== undefined) {
+      if (!Array.isArray(invoice.lines)) throw new Error("invoice.lines must be an array");
+      for (const line of invoice.lines) {
+        if (typeof line !== "object" || line == null || Array.isArray(line)) throw new Error("Invalid invoice line");
+        rejectUnknown(line as Record<string, unknown>, LINE, "invoice line");
+        if (typeof (line as InvoiceLine).label !== "string" || !(line as InvoiceLine).label) throw new Error("invoice line needs a label");
+        nonNegative((line as InvoiceLine).usd, "invoice line usd");
+      }
+    }
+  }
   if (input.changes !== undefined) {
     if (typeof input.changes !== "object" || input.changes == null || Array.isArray(input.changes)) throw new Error("changes must be an object keyed by PR number");
     for (const [id, link] of Object.entries(input.changes as Record<string, unknown>)) {
       if (!/^\d+$/.test(id) || typeof link !== "object" || link == null || Array.isArray(link)) throw new Error("Invalid change annotation for " + id);
       rejectUnknown(link as Record<string, unknown>, LINK, "change");
-      const row = link as Link;
+      const row = link as Record<string, unknown>;
+      for (const key of STRINGS) if (row[key] != null && typeof row[key] !== "string") throw new Error(`${key} must be a string`);
+      if (row.agents != null && (typeof row.agents !== "number" || !Number.isSafeInteger(row.agents) || row.agents < 1)) throw new Error("agents must be a positive integer");
+      if (row.correctionOf != null && (typeof row.correctionOf !== "number" || !Number.isSafeInteger(row.correctionOf))) throw new Error("correctionOf must be a PR number");
+      for (const key of AMOUNTS) if (row[key] != null) nonNegative(row[key], key);
       if (row.evidence != null && row.evidence !== "confirmed" && row.evidence !== "inferred") throw new Error("evidence must be confirmed or inferred");
       if (row.correctionOf != null && row.evidence == null) throw new Error("correctionOf requires evidence");
     }
@@ -56,6 +93,21 @@ function complexityOf(c: ChangeDetail, link: Link) {
   return "large";
 }
 
+function hotfixOf(c: ChangeDetail) {
+  if ((c.labels ?? []).some((l) => /hotfix/i.test(l))) return true;
+  if (c.title && /\bhotfix\b/i.test(c.title)) return true;
+  if (c.head_ref && /^hotfix(\/|$)/i.test(c.head_ref)) return true;
+  return false;
+}
+
+function mapped(link: Link) {
+  return Boolean(link.initiative || link.feature || link.task || link.model || link.agents || link.complexity);
+}
+
+function close(a: number, b: number) {
+  return Math.abs(a - b) < 1e-9;
+}
+
 // Input spend belongs exclusively to the resolved cohort. Never add it to API equivalents.
 export function economics(changes: ChangeDetail[], inputs: Inputs, unpriced: Set<number> = new Set()) {
   const actual = amount(inputs.actualAgentUsd);
@@ -72,11 +124,16 @@ export function economics(changes: ChangeDetail[], inputs: Inputs, unpriced: Set
     if (link.evidence != null && link.evidence !== "confirmed" && link.evidence !== "inferred") throw new Error("evidence must be confirmed or inferred");
     const api = unpriced.has(c.number) ? null : c.agent_usd;
     const allocated = actual != null && complete && total > 0 ? actual * c.agent_usd / total : null;
-    const hotfix = (c.labels ?? []).some((l) => /hotfix/i.test(l));
+    const hotfix = hotfixOf(c);
     return {
       pr: c.number, status: c.status, feature: link.feature, initiative: link.initiative, task: link.task,
       model: link.model, agents: link.agents, api, allocated, ci: c.ci_usd, minutes: c.minutes, runs: c.ci_runs,
       lines: c.lines, complexity: complexityOf(c, link), hotfix,
+      hotfixEvidence: hotfix ? "measured" as const : null,
+      apiEvidence: api == null ? null : "estimated" as const,
+      allocatedEvidence: allocated == null ? null : "manual" as const,
+      ciEvidence: c.ci_usd == null ? null : "estimated" as const,
+      mappingEvidence: mapped(link) ? "manual" as const : null,
       marginal: amount(link.marginalUsd), retries: amount(link.retries), interventions: amount(link.interventions),
       correctionOf: link.correctionOf, correction: link.correctionOf ? link.evidence! : "none",
       evidence: link.correctionOf ? link.evidence! : "none",
@@ -111,9 +168,11 @@ export function economics(changes: ChangeDetail[], inputs: Inputs, unpriced: Set
     return [...groups].map(([label, g]) => ({ label, ...summary(g) }));
   }
   const allocated = summary(rows).allocated;
+  const invoice = reconcileInvoice(inputs.invoice, actual, allocated);
   return {
     actualAgentUsd: actual, outside, totals: summary(rows),
-    invoiceReconciled: actual == null || allocated == null ? null : Math.abs(allocated - actual) < 1e-9,
+    invoiceReconciled: invoice.matched,
+    invoice: invoice.detail,
     initiatives: by((r) => r.initiative ?? "(unmapped)"),
     features: by((r) => JSON.stringify([r.initiative, r.feature])),
     tasks: by((r) => JSON.stringify([r.initiative, r.feature, r.task])),
@@ -121,6 +180,27 @@ export function economics(changes: ChangeDetail[], inputs: Inputs, unpriced: Set
     concurrency: by((r) => String(r.agents ?? "(unmapped)")),
     complexity: by((r) => r.complexity),
     rows,
+  };
+}
+
+function reconcileInvoice(invoice: Invoice | undefined, actual: number | null, allocated: number | null) {
+  if (!invoice) {
+    return {
+      matched: actual == null || allocated == null ? null : close(allocated, actual),
+      detail: null,
+    };
+  }
+  const lineSum = invoice.lines ? invoice.lines.reduce((a, l) => a + l.usd, 0) : null;
+  const deltaLinesVsInvoice = lineSum == null ? null : lineSum - invoice.usd;
+  const deltaInvoiceVsCash = actual == null ? null : invoice.usd - actual;
+  const linesOk = deltaLinesVsInvoice == null || close(deltaLinesVsInvoice, 0);
+  const cashOk = deltaInvoiceVsCash == null || close(deltaInvoiceVsCash, 0);
+  return {
+    matched: linesOk && cashOk,
+    detail: {
+      usd: invoice.usd, lineSum, cashUsd: actual, allocatedUsd: allocated,
+      deltaLinesVsInvoice, deltaInvoiceVsCash, causal: false as const,
+    },
   };
 }
 

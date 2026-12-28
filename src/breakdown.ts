@@ -18,6 +18,7 @@ export type Teams = Record<string, { labels?: string[]; authors?: string[] }>;
 export type ChangeDetail = ChangeRow & {
   number: number; agent_usd: number; confident_usd: number; labels: string[]; tier: string | null;
   executor: string | null; author: string | null; lines: number; ci_runs: number; ci_runner_h: number; ci_usd: number | null;
+  title?: string | null; head_ref?: string | null;
 };
 
 export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string, opts: { from?: string; to?: string; windowDays?: number; fleet?: FleetPeriod[]; classes?: RunnerClass[]; unpricedPrs?: Set<number> } = {}): ChangeDetail[] {
@@ -29,7 +30,7 @@ export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string
     FROM llm_calls c JOIN call_attr a USING(tool, call_id) WHERE a.rule IN ('1-branch','2-orca-dispatch','3-worktree') AND a.pr_number IS NOT NULL
     GROUP BY 1, 2`).all() as any[]) confident.set(r.n, (confident.get(r.n) ?? 0) + (price(r) ?? 0));
 
-  const meta = new Map((db.prepare("SELECT number, labels, review_tier, executor, author, additions, deletions FROM prs WHERE repo=?").all(repo) as any[]).map((p) => [p.number, p]));
+  const meta = new Map((db.prepare("SELECT number, title, head_ref, labels, review_tier, executor, author, additions, deletions FROM prs WHERE repo=?").all(repo) as any[]).map((p) => [p.number, p]));
 
   // CI: each run costs the average of its workflow that week (hosted minutes at list price,
   // self-hosted CPU minutes at the fleet's daily rate; see ci-cost.ts). A PR's CI cost is unknown
@@ -53,6 +54,7 @@ export function changeDetails(db: DatabaseSync, repo: string, pricesPath: string
       ...r, number, agent_usd: r.direct_usd + r.coordination_usd, confident_usd: confident.get(number) ?? 0,
       labels: String(m.labels ?? "").split(",").filter(Boolean), tier: m.review_tier ?? null, executor: m.executor ?? null,
       author: m.author ?? null, lines: (m.additions ?? 0) + (m.deletions ?? 0),
+      title: m.title ?? null, head_ref: m.head_ref ?? null,
       ci_runs: c?.runs ?? 0, ci_runner_h: c?.h ?? 0, ci_usd: c && c.priced ? c.usd : null,
     };
   });

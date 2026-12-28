@@ -166,6 +166,7 @@ Example synthetic input
 ```json
 {
   "actualAgentUsd": 90,
+  "invoice": {"usd": 90, "lines": [{"label": "agent seats", "usd": 90}]},
   "changes": {
     "7": {"initiative":"catalog","feature":"search","task":"filters","agents":3,"retries":1,"interventions":0,"marginalUsd":2},
     "8": {"initiative":"catalog","feature":"search","task":"fix","correctionOf":7,"evidence":"confirmed"}
@@ -183,9 +184,12 @@ CI uses the existing workflow estimate. An unknown CI price blocks combined tota
 Change minutes sum PR lifetimes, which can overlap. Pending changes withhold per-kept
 cost. A `correctionOf` link needs `evidence` of `confirmed` or `inferred`. The rework
 share counts confirmed links only and is a lower bound when annotations are incomplete.
-Hotfix labels are counted, not treated as confirmed corrections. Complexity defaults to
-changed lines unless the annotation names a class. Use matched, non-overlapping windows
-with comparable task complexity for marginal rates. These are observational differences.
-Model and concurrency cohorts cannot establish causal effects. Units are USD and hours.
-Invoice totals, when supplied, are allocated across the cohort and checked against that
-same cash amount. They are not added on top of API equivalents.
+Hotfixes are counted from labels, titles or `hotfix/` branches. They are measured
+metadata, not confirmed corrections. Complexity defaults to changed lines unless the
+annotation names a class. Use matched, non-overlapping windows with comparable task
+complexity for marginal rates. These are observational differences. Model and
+concurrency cohorts cannot establish causal effects. Units are USD and hours.
+API-equivalent and CI figures are estimated. Cash and initiative maps are manual.
+An optional invoice is reconciled against cash and its own lines. A match does not
+mean the invoice caused the cohort cost. Invoice totals are not added on top of API
+equivalents.

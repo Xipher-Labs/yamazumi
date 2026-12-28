@@ -9,6 +9,9 @@ always called out, because they change the numbers.
   complexity. It keeps API-equivalent cost, allocated cash, CI, marginal annotations and
   confirmed rework separate. Cash allocation is blocked when a call has no price. Window
   comparisons are observational.
+- `economics` validates manual input types, labels API and CI figures as estimated and cash
+  as manual, reconciles optional invoice lines against cash, and detects hotfixes from
+  labels, titles and `hotfix/` branches. A match is not treated as cause.
 - `ci-telemetry` summarizes a local Prometheus `query_range` export: mean, P95, peak,
   invalid samples, inferred step, alignment to the window, and timestamp gaps. It does
   not query Prometheus or open the ledger.
