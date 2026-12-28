@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDb } from "../src/db.ts";
 import { ciCost } from "../src/ci-cost.ts";
-import { ciSavings, ciSavingsMarkdown, githubSize } from "../src/ci-savings.ts";
+import { fleetSavings, ciSavings, ciSavingsMarkdown, githubSize } from "../src/ci-savings.ts";
 
 const REPO = "example/core";
 const cfg = {
@@ -66,4 +66,61 @@ test("nothing to compare without a declared server or its jobs", () => {
 test("jobs no runner took are not runner time", () => {
   const c = ciCost(ledger(), REPO, "2026-01-01", "2026-01-06", cfg);
   assert.equal(Math.round(c.byWeek.reduce((a, r) => a + r.runnerHours * 60, 0)), 30);
+});
+
+test("one non-census sample cannot establish variance", () => {
+  const db = ledger();
+  db.exec("INSERT INTO ci_runs(repo,run_id,attempt,workflow,event,status,created_at,jobs_sampled) VALUES ('example/core',2,1,'Test','push','completed','2026-01-05',0)");
+  const s = ciSavings(db,REPO,"2026-01-05","2026-01-06",cfg)!;
+  assert.equal(s.margin,null);
+  assert.match(ciSavingsMarkdown(s),/unavailable/);
+  db.close();
+});
+
+test("a host with a numeric suffix never borrows another host's jobs", () => {
+  const db = ledger();
+  db.exec("UPDATE ci_jobs SET runner_name='ci-host-10-h1' WHERE job_id=1");
+  const reports = fleetSavings(db,REPO,"2026-01-05","2026-01-06",{
+    ...cfg,hosts:[...cfg.hosts,{ ...cfg.hosts[0], match:"ci-host-10" }]
+  });
+  assert.deepEqual(reports.map(x=>x.result?.jobs),[2,1]);
+  db.close();
+});
+
+test("a workflow week with no sampled runs leaves the margin missing", () => {
+  const db = ledger();
+  db.exec("INSERT INTO ci_runs(repo,run_id,attempt,workflow,event,status,created_at,jobs_sampled) VALUES ('example/core',9,1,'Lint','push','completed','2026-01-05',0)");
+  const s = ciSavings(db, REPO, "2026-01-05", "2026-01-06", cfg)!;
+  assert.equal(s.margin, null);
+  assert.ok(s.coverage.some((c) => c.sampled === 0 && c.runs > 0));
+  db.close();
+});
+
+test("a full census reports a zero sampling margin", () => {
+  const db = ledger();
+  db.exec("INSERT INTO ci_runs(repo,run_id,attempt,workflow,event,status,conclusion,created_at,started_at,updated_at,jobs_sampled) VALUES ('example/core',2,1,'Test','pull_request','completed','success','2026-01-05T12:00:00Z','2026-01-05T12:00:00Z','2026-01-05T12:10:00Z',1)");
+  db.exec("INSERT INTO ci_jobs(repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels) VALUES ('example/core',5,2,1,'build','success','2026-01-05T12:00:00Z','2026-01-05T12:00:00Z','2026-01-05T12:04:00Z','ci-host-1-h1','Default',0,'[]')");
+  const s = ciSavings(db, REPO, "2026-01-05", "2026-01-06", cfg)!;
+  assert.equal(s.margin, 0);
+  assert.ok(s.coverage.every((c) => c.sampled === c.runs));
+  db.close();
+});
+
+test("each savings window keeps only its own jobs", () => {
+  const db = ledger();
+  db.exec("INSERT INTO ci_runs(repo,run_id,attempt,workflow,event,status,conclusion,created_at,started_at,updated_at,jobs_sampled) VALUES ('example/core',3,1,'Test','pull_request','completed','success','2026-01-12T10:00:00Z','2026-01-12T10:00:00Z','2026-01-12T10:10:00Z',1)");
+  db.exec("INSERT INTO ci_jobs(repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels) VALUES ('example/core',6,3,1,'build','success','2026-01-12T10:00:00Z','2026-01-12T10:00:00Z','2026-01-12T10:08:00Z','ci-host-1-h1','Default',0,'[]')");
+  const first = ciSavings(db, REPO, "2026-01-05", "2026-01-06", cfg)!;
+  const second = ciSavings(db, REPO, "2026-01-12", "2026-01-13", cfg)!;
+  assert.equal(first.jobs, 3);
+  assert.equal(second.jobs, 1);
+  db.close();
+});
+
+test("a host with no sampled jobs has no savings total", () => {
+  const db = ledger();
+  db.exec("UPDATE ci_runs SET jobs_sampled=0");
+  assert.equal(ciSavings(db, REPO, "2026-01-05", "2026-01-06", cfg), null);
+  assert.equal(fleetSavings(db, REPO, "2026-01-05", "2026-01-06", cfg)[0].result, null);
+  db.close();
 });

@@ -37,6 +37,34 @@ test("the HTML report renders with zero agent spend after attribution ran", () =
   assert.match(html, /1 merged/);
 });
 
+test("the HTML report lists every priced CI host", () => {
+  const db = openDb(":memory:");
+  db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run("example/core", 1, "Merged", "MERGED", "feature/a", "main", "2026-01-05T00:00:00Z", "2026-01-05T05:00:00Z", "2026-01-05T05:00:00Z");
+  const run = db.prepare("INSERT INTO ci_runs (repo,run_id,attempt,workflow,event,status,conclusion,created_at,started_at,updated_at,jobs_sampled) VALUES (?,?,1,'Test','pull_request','completed','success',?,?,?,1)");
+  const job = db.prepare("INSERT INTO ci_jobs (repo,job_id,run_id,attempt,name,conclusion,created_at,started_at,completed_at,runner_name,runner_group,hosted,labels) VALUES (?,?,1,1,?,'success',?,?,?,?,'Default',0,'[]')");
+  run.run("example/core", 1, "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T11:00:00Z");
+  job.run("example/core", 1, "build", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:09:30Z", "ci-host-1-h1");
+  job.run("example/core", 2, "build", "2026-01-05T10:00:00Z", "2026-01-05T10:00:00Z", "2026-01-05T10:09:30Z", "ci-host-10-h1");
+  attribute(db, "example/core");
+  const html = htmlReport(db, "example/core", {
+    from: "2026-01-05", to: "2026-01-06", prices: PRICES,
+    savings: {
+      hosts: [
+        { match: "ci-host-1", from: "2026-01-05", vcpus: 8, usd_month: 365 / 12 * 8 },
+        { match: "ci-host-10", from: "2026-01-05", vcpus: 8, usd_month: 365 / 12 * 8 },
+      ],
+      classes: [
+        { name: "heavy", pattern: "^ci-host-1-h\\d+$", kind: "self-hosted", vcpus: 4 },
+        { name: "heavy-10", pattern: "^ci-host-10-h\\d+$", kind: "self-hosted", vcpus: 4 },
+      ],
+    },
+  });
+  assert.match(html, /CI savings · ci-host-1/);
+  assert.match(html, /CI savings · ci-host-10/);
+  db.close();
+});
+
 test("the HTML report still errors when attribution never ran", () => {
   const db = openDb(":memory:");
   db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")

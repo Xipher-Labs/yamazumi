@@ -5,6 +5,11 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- **Metric change:** `ci-savings`, the PDF, the interactive report and the `ci_savings` MCP tool
+  cover each configured host. A host name matches a complete runner token, and the longest match
+  wins, so `ci-host-1` does not take `ci-host-10` jobs. The sampling margin is missing when a
+  non-census workflow week has fewer than two observations. Snapshot CPU sizing uses concurrent
+  assigned vCPUs; unknown sizes use that host's job average and are labelled as estimates.
 - **Metric change:** a session whose GitHub remote names a different repository is no longer
   charged to this repository's pull requests, including coordination. `export:changes --as-of`
   bounds resolutions, reversions and token calls by event time, and `--to` is exclusive.

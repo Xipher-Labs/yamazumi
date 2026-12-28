@@ -12,7 +12,7 @@ import { compare, cutAfterPrs } from "./compare.ts";
 import { outcomes, sumOf } from "./outcomes.ts";
 import type { FleetPeriod } from "./report.ts";
 import { ciCost, ciCostMarkdown, type RunnerClass } from "./ci-cost.ts";
-import { ciSavings, ciSavingsMarkdown, type SavingsConfig } from "./ci-savings.ts";
+import { fleetSavings, ciSavingsMarkdown, type SavingsConfig } from "./ci-savings.ts";
 import { ciCapacity, ciCapacityMarkdown, type HostSpec } from "./ci-capacity.ts";
 import { monthRows, monthsBack, monthsMarkdown } from "./months.ts";
 import { monthlyTrend } from "./dataroom.ts";
@@ -79,7 +79,8 @@ const TOOLS: Tool[] = [
     name: "ci_savings", title: "Self-hosted CI against GitHub-hosted",
     description: "What a self-hosted CI server costs per minute of each runner class (its share of the server's vCPUs and price), and what GitHub-hosted runners would have charged for the same jobs at the Linux x64 list price of a runner with the same vCPUs, plus the same jobs at Depot, Blacksmith and Ubicloud list prices. An estimate, not a bill.",
     inputSchema: { type: "object", properties: { ...repoProp, ...window } },
-    run: (a, c) => { const { from, to } = span(a); const m = ciSavings(c.db, repoOf(a, c), from, to, c.savings ?? {}); return { text: ciSavingsMarkdown(m), data: m ?? {} }; },
+    run: (a, c) => { const { from, to } = span(a); const reports = fleetSavings(c.db, repoOf(a, c), from, to, c.savings ?? {});
+      return { text: reports.map(x => x.result ? ciSavingsMarkdown(x.result) : x.host + ": insufficient data").join("\n\n") || ciSavingsMarkdown(null), data: reports.length > 1 ? { hosts: reports } : reports[0]?.result ?? {} }; },
   },
   {
     name: "ci_capacity", title: "Self-hosted runner sizing",

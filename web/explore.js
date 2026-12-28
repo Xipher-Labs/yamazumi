@@ -116,9 +116,20 @@
   }
 
   function savings() {
-    const s = D.savings; $("#savings").hidden = !s; if (!s) return;
+    const hosts = (D.savingsHosts && D.savingsHosts.length ? D.savingsHosts : D.savings ? [D.savings] : []);
+    $("#savings").hidden = !hosts.length; if (!hosts.length) return;
+    const wrap = $("#svhostwrap"), sel = $("#svhost");
+    if (wrap && sel) {
+      wrap.hidden = hosts.length < 2;
+      if (hosts.length > 1) {
+        const cur = hosts.some((h) => h.host === sel.value) ? sel.value : hosts[0].host;
+        sel.innerHTML = hosts.map((h) => `<option value="${esc(h.host)}"${h.host === cur ? " selected" : ""}>${esc(h.host)}</option>`).join("");
+        sel.onchange = savings;
+      }
+    }
+    const s = hosts.find((h) => sel && h.host === sel.value) ?? hosts[0];
     const n = (v) => Math.round(v).toLocaleString("en-US"), month = 365 / 12 / s.days, $$ = (v) => "$" + n(v);
-    $("#svlead").textContent = `${span(s)}: ${n(s.minutes)} runner minutes in ${n(s.jobs)} jobs, on one server of ${s.vcpus} vCPUs that costs ${$$(s.usdMonth)} a month.`;
+    $("#svlead").textContent = `${esc(s.host)} · ${span(s)}: ${n(s.minutes)} runner minutes in ${n(s.jobs)} jobs, on one server of ${s.vcpus} vCPUs that costs ${$$(s.usdMonth)} a month.`;
     $("#svsum").textContent = `Our server cost ${$$(s.ownUsd)} in this period. On GitHub's Linux x64 runners with the same vCPUs the same jobs would have cost ${$$(s.sameSize)}, ${(s.sameSize / s.ownUsd).toFixed(0)} times as much: ${$$((s.sameSize - s.ownUsd) * month)} saved per month at this pace.`;
     $("#svblocks").innerHTML = blocksSvg([{ label: "Our server", v: s.ownUsd, note: $$(s.ownUsd) }, { label: "GitHub", v: s.sameSize, note: `${$$(s.sameSize)}, ${(s.sameSize / s.ownUsd).toFixed(0)}× as much` }], { w: wide() });
     const price = (v, d) => v == null ? "–" : "$" + v.toFixed(d), bill = { minute: "each job rounded up to a minute", second: "by the second" };
@@ -128,7 +139,7 @@
     $("#svgap").innerHTML = gapSvg(s.byDay.map((t) => ({ d: t.d, low: t.own, high: t.sameSize })), { w: wide(), h: 250, low: "our server", high: "GitHub" });
     $("#svrange").innerHTML = rangeSvg([{ name: "", rows: s.classes.map((c) => ({ label: c.key, note: `${c.vcpus} vCPU`, a: c.usdPerMinEffective * 1000, b: c.githubUsdPerMin * 1000 })) }], { w: wide() });
     $("#svrows").innerHTML = s.classes.map((c) => `<tr><td>${esc(c.key)}</td><td class="r">${c.runners}</td><td class="r">${c.vcpus} / ${c.memGb ?? "?"} GB</td><td class="r">${(100 * c.share).toFixed(1)}%</td><td class="r">${n(c.minutes)}</td><td class="r">${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min</td><td class="r">$${c.usdPerMinFull.toFixed(5)}</td><td class="r">$${c.usdPerMinEffective.toFixed(5)}</td><td class="r">$${c.githubUsdPerMin.toFixed(3)}</td></tr>`).join("");
-    $("#svnote").textContent = `An estimate, not a bill. Jobs come from ${n(s.sampledRuns)} sampled runs (±${$$(s.margin)}, 95%), priced at GitHub's list price with each job rounded up to a whole minute, and assumed to take as long there. Some ran on a larger runner than they asked for; at the size asked for, GitHub would charge ${$$(s.requested)}. Server administration is not included; GitHub's included usage is not deducted.${s.unsampledDays.length ? ` No job detail for ${s.unsampledDays.map((d) => date(d)).join(", ")}: estimated from the rest of the week.` : ""}`;
+    $("#svnote").textContent = `An estimate, not a bill. Jobs come from ${n(s.sampledRuns)} sampled runs (${s.margin == null ? "insufficient sample for margin" : `±${$$(s.margin)}, approximate 95%`}), priced at GitHub's list price with each job rounded up to a whole minute, and assumed to take as long there. Some ran on a larger runner than they asked for; at the size asked for, GitHub would charge ${$$(s.requested)}. Server administration is not included; GitHub's included usage is not deducted.${s.unsampledDays.length ? ` No job detail for ${s.unsampledDays.map((d) => date(d)).join(", ")}: estimated from the rest of the week.` : ""}`;
   }
 
   let open = null;
