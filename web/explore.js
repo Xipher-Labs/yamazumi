@@ -117,7 +117,13 @@
 
   function savings() {
     const hosts = (D.savingsHosts && D.savingsHosts.length ? D.savingsHosts : D.savings ? [D.savings] : []);
-    $("#savings").hidden = !hosts.length; if (!hosts.length) return;
+    const missing = D.missingSavingsHosts ?? [];
+    $("#savings").hidden = !hosts.length && !missing.length; if (!hosts.length && !missing.length) return;
+    const money = (v) => v == null ? "–" : "$" + Math.round(v).toLocaleString("en-US");
+    $("#svhosts").innerHTML = `<thead><tr><th>Host</th><th class="r">Jobs</th><th class="r">Minutes</th><th class="r">Our cost</th><th class="r">GitHub, same size</th><th class="r">Margin</th></tr></thead><tbody>${hosts.map((h) => `<tr><td>${esc(h.host)}</td><td class="r">${Math.round(h.jobs).toLocaleString("en-US")}</td><td class="r">${Math.round(h.minutes).toLocaleString("en-US")}</td><td class="r">${money(h.ownUsd)}</td><td class="r">${money(h.sameSize)}</td><td class="r">${h.margin == null ? "unavailable" : "±" + money(h.margin)}</td></tr>`).join("")}</tbody>`;
+    const miss = $("#svmissing");
+    if (miss) { miss.hidden = !missing.length; miss.textContent = missing.length ? `No sampled jobs for ${missing.join(", ")}. A missing total is not zero.` : ""; }
+    if (!hosts.length) return;
     const wrap = $("#svhostwrap"), sel = $("#svhost");
     if (wrap && sel) {
       wrap.hidden = hosts.length < 2;
@@ -140,6 +146,13 @@
     $("#svrange").innerHTML = rangeSvg([{ name: "", rows: s.classes.map((c) => ({ label: c.key, note: `${c.vcpus} vCPU`, a: c.usdPerMinEffective * 1000, b: c.githubUsdPerMin * 1000 })) }], { w: wide() });
     $("#svrows").innerHTML = s.classes.map((c) => `<tr><td>${esc(c.key)}</td><td class="r">${c.runners}</td><td class="r">${c.vcpus} / ${c.memGb ?? "?"} GB</td><td class="r">${(100 * c.share).toFixed(1)}%</td><td class="r">${n(c.minutes)}</td><td class="r">${c.p50JobMin.toFixed(1)} / ${c.avgJobMin.toFixed(1)} min</td><td class="r">$${c.usdPerMinFull.toFixed(5)}</td><td class="r">$${c.usdPerMinEffective.toFixed(5)}</td><td class="r">$${c.githubUsdPerMin.toFixed(3)}</td></tr>`).join("");
     $("#svnote").textContent = `An estimate, not a bill. Jobs come from ${n(s.sampledRuns)} sampled runs (${s.margin == null ? "insufficient sample for margin" : `±${$$(s.margin)}, approximate 95%`}), priced at GitHub's list price with each job rounded up to a whole minute, and assumed to take as long there. Some ran on a larger runner than they asked for; at the size asked for, GitHub would charge ${$$(s.requested)}. Server administration is not included; GitHub's included usage is not deducted.${s.unsampledDays.length ? ` No job detail for ${s.unsampledDays.map((d) => date(d)).join(", ")}: estimated from the rest of the week.` : ""}`;
+  }
+
+  function capacity() {
+    const hosts = D.capacityHosts ?? [];
+    $("#capacity").hidden = !hosts.length; if (!hosts.length) return;
+    const f1 = (v) => v == null ? "–" : Number(v).toFixed(1), pc = (v) => v == null ? "–" : (100 * v).toFixed(0) + "%";
+    $("#caphosts").innerHTML = `<thead><tr><th>Host</th><th>Active</th><th class="r">Runners</th><th class="r">vCPUs</th><th class="r">Busy mean / P95 / peak</th><th class="r">Occupancy</th><th class="r">CPU demand</th><th>Verdict</th></tr></thead><tbody>${hosts.map((h) => `<tr><td>${esc(h.host)}</td><td>${esc(h.activeFrom)} to ${esc(h.activeTo)}</td><td class="r">${h.runnersDeclared ?? h.runnersObserved}</td><td class="r">${h.vcpus ?? "?"}</td><td class="r">${f1(h.busy.mean)} / ${f1(h.busy.p95)} / ${f1(h.busy.peak)}</td><td class="r">${pc(h.occupancyP95)}</td><td class="r">${pc(h.cpuDemandP95)}</td><td>${esc(h.verdict)}</td></tr>`).join("")}</tbody>`;
   }
 
   let open = null;
@@ -190,7 +203,7 @@
     const f = D.months[0], l = D.months.at(-1);
     $("#title").textContent = D.title; $("#range").textContent = `${date(f.from, { year: "numeric" })} to ${date(lastDay(l), { year: "numeric" })}. Costs are API list prices, not a subscription bill.${D.demo ? " Synthetic demo data." : ""}`;
     $("#metric").innerHTML = D.metrics.map((m) => `<option value="${m.key}">${esc(m.label)}</option>`).join("");
-    cards(); big(); compare(); output(); flow(); savings(); rulesTable(); changes();
+    cards(); big(); compare(); output(); flow(); savings(); capacity(); rulesTable(); changes();
   }
   $("#metric").addEventListener("change", (e) => { S.metric = e.target.value; keep(); big(); });
   $("#a").addEventListener("change", (e) => { S.a = e.target.value; keep(); compare(); });

@@ -102,11 +102,16 @@ export function ciCapacity(db: DatabaseSync, repo: string, from: string, to: str
   }
   const groups = new Map<string, any[]>();
   for (const j of self) { const h = hostOf(j.runner_name); (groups.get(h) ?? groups.set(h, []).get(h)!).push(j); }
+  // Snapshot-only hosts still count: unknown sizes must not disappear because no job was sampled.
+  for (const host of snaps.keys()) if (!groups.has(host)) groups.set(host, []);
 
   const hosts: HostCapacity[] = [];
   for (const [host, js] of groups) {
     const spec = cfg.hosts?.find((x) => x.match === host);
-    const t0 = Math.min(...js.map((j) => Date.parse(j.started_at))), t1 = Math.max(...js.map((j) => Date.parse(j.completed_at)));
+    const snapTimes = [...(snaps.get(host)?.keys() ?? [])].map((ts) => Date.parse(ts));
+    const jobStarts = js.map((j) => Date.parse(j.started_at)), jobEnds = js.map((j) => Date.parse(j.completed_at));
+    const t0 = Math.min(...(jobStarts.length ? jobStarts : snapTimes)), t1 = Math.max(...(jobEnds.length ? jobEnds : snapTimes));
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) continue;
     let runnerMin = 0, cpuTotal = 0;
     const waits: number[] = [];
     for (const j of js) {

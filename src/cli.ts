@@ -154,7 +154,7 @@ if (!cmd) {
 /** Data for the interactive report, with the rules from alerts.json when there is one. */
 function explore(db: DatabaseSync, repo: string, live = false) {
   const rules = existsSync(values.alerts!) ? JSON.parse(readFileSync(values.alerts!, "utf8")).rules : undefined;
-  return exploreData(db, repo, values.prices!, { months: Number(values.months), until: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, savings: ciCfg, rules, title: values.title, anonymous: values.anonymous, live });
+  return exploreData(db, repo, values.prices!, { months: Number(values.months), until: values.to, fleet: ciCfg.periods ?? [], classes: ciCfg.classes, hosts: ciCfg.hosts, savings: ciCfg, rules, title: values.title, anonymous: values.anonymous, live });
 }
 
 /** The local dashboard with the full report views, plus a browser tab when asked. */
