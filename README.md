@@ -22,6 +22,10 @@ A *yamazumi* (山積み) chart stacks the work of each stage so you can see wher
 That is what Yamazumi does for an agentic delivery system. The unit of analysis is the
 delivery system, never a person: there are no individual rankings.
 
+**You know what you spend on AI. What are you getting for it?**
+
+We use [agentsview](https://github.com/kenn-io/agentsview) to index coding-agent sessions locally. Yamazumi reads usage metadata from that index and links it to pull requests, CI runs, and delivery outcomes.
+
 ## What you get
 
 - **Cost per delivered change.** API-equivalent dollars and tokens per merged PR, direct and
@@ -78,6 +82,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 | `ci-savings` | Self-hosted CI against GitHub-hosted: share of the server, price per minute and cost of each runner class, and what GitHub, Depot, Blacksmith and Ubicloud would have charged |
 | `ci-capacity` | Self-hosted sizing: runners, busy runners, occupancy, vCPU demand, cost per busy runner-hour |
 | `ci-telemetry --telemetry FILE` | Summarize a local Prometheus `query_range` export: host CPU, pressure and related signals |
+| `economics [--economics FILE]` | Experimental cohort costs: API equivalents, allocated cash, CI, rework and observational windows |
 | `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
 | `months [--months 3]` | Calendar months side by side, with how much agent data each month has |
 | `ui` | The local dashboard alone, without collecting (`up --no-serve` collects without it) |
@@ -151,3 +156,36 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 Code: [MIT](LICENSE). The Yamazumi name, logo and mountain artwork are not covered by the code
 license: see [NOTICE](NOTICE), which also lists third-party work Yamazumi builds on.
+
+## Engineering economics (experimental)
+
+Run `yamazumi economics --repo org/app --from 2026-01-01 --to 2026-02-01 --economics cohort.json`.
+Omit the input file for model cohorts derived from direct calls. Mixed PRs remain separate.
+Example synthetic input
+
+```json
+{
+  "actualAgentUsd": 90,
+  "changes": {
+    "7": {"initiative":"catalog","feature":"search","task":"filters","agents":3,"retries":1,"interventions":0,"marginalUsd":2},
+    "8": {"initiative":"catalog","feature":"search","task":"fix","correctionOf":7,"evidence":"confirmed"}
+  },
+  "windows": [
+    {"stratum":"small fixes","hours":8,"agents":2,"kept":6,"usd":40},
+    {"stratum":"small fixes","hours":8,"agents":4,"kept":8,"usd":65}
+  ]
+}
+```
+
+Use only agent spend attributable to this resolved PR cohort. The tool allocates that
+amount once in proportion to API equivalents. Unpriced calls block allocation.
+CI uses the existing workflow estimate. An unknown CI price blocks combined totals.
+Change minutes sum PR lifetimes, which can overlap. Pending changes withhold per-kept
+cost. A `correctionOf` link needs `evidence` of `confirmed` or `inferred`. The rework
+share counts confirmed links only and is a lower bound when annotations are incomplete.
+Hotfix labels are counted, not treated as confirmed corrections. Complexity defaults to
+changed lines unless the annotation names a class. Use matched, non-overlapping windows
+with comparable task complexity for marginal rates. These are observational differences.
+Model and concurrency cohorts cannot establish causal effects. Units are USD and hours.
+Invoice totals, when supplied, are allocated across the cohort and checked against that
+same cash amount. They are not added on top of API equivalents.

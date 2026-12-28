@@ -33,6 +33,7 @@ import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
 import { fleetSavings, ciSavingsMarkdown } from "./ci-savings.ts";
 import { ciCapacity, ciCapacityMarkdown } from "./ci-capacity.ts";
 import { summarizeTelemetry } from "./telemetry.ts";
+import { economics, marginal, parseEconomicsInput } from "./economics.ts";
 import { halfMonthsBack, monthRows, monthsBack, monthsMarkdown, periodRows, spansBack } from "./months.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
@@ -95,6 +96,7 @@ const { values, positionals } = parseArgs({
     pr: { type: "string" },                             // explain: pull request number                          // report: cover title
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
     teams: { type: "string", default: join(homedir(), ".config/yamazumi/teams.json") }, // breakdown: team mapping       // export:changes: csv | json
+    economics: { type: "string" },
     telemetry: { type: "string" },
     "as-of": { type: "string" },
     "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
@@ -140,7 +142,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes [--as-of ISO] | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-telemetry --telemetry FILE | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes [--as-of ISO] | breakdown --by tier,area | explain --pr N | check | alerts [--send] | economics [--economics FILE] | ci-telemetry --telemetry FILE | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -400,6 +402,22 @@ if (cmd === "export:dataroom") {
 }
 if (cmd === "queue") {
   console.log(queueMarkdown(queueHealth(db, repo, values.from!, values.to!)));
+}
+if (cmd === "economics") {
+  const input = parseEconomicsInput(values.economics ? JSON.parse(readFileSync(values.economics, "utf8")) : {});
+  const unpricedPrs = new Set<number>();
+  const changes = changeDetails(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]), fleet: ciCfg.periods, classes: ciCfg.classes, unpricedPrs });
+  const links = new Map(Object.entries(input.changes ?? {}));
+  const models = db.prepare(`SELECT pr_number, count(DISTINCT model) k, min(model) model
+    FROM llm_calls JOIN call_attr USING(tool,call_id) WHERE pr_number IS NOT NULL
+    AND rule IN ('1-branch','2-orca-dispatch','3-worktree','4-session') GROUP BY pr_number`);
+  for (const row of models.iterate()) {
+    const id = String(row.pr_number);
+    links.set(id, { model: row.k === 1 ? row.model : row.k ? "(mixed)" : null, ...(links.get(id) as object) });
+  }
+  const result = economics(changes, { ...input, changes: Object.fromEntries(links) }, unpricedPrs);
+  const json = JSON.stringify({ repo, from: values.from, to: values.to, ...result, marginal: marginal(input.windows ?? []) }, null, 2);
+  if (values.out) writeFileSync(values.out, json); else console.log(json);
 }
 if (cmd === "ci-cost") {
   console.log(ciCostMarkdown(ciCost(db, repo, values.from!, values.to!, ciCfg)));

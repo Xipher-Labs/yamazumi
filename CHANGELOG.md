@@ -5,6 +5,10 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `economics` groups resolved changes by initiative, feature, task, model, concurrency and
+  complexity. It keeps API-equivalent cost, allocated cash, CI, marginal annotations and
+  confirmed rework separate. Cash allocation is blocked when a call has no price. Window
+  comparisons are observational.
 - `ci-telemetry` summarizes a local Prometheus `query_range` export: mean, P95, peak,
   invalid samples, inferred step, alignment to the window, and timestamp gaps. It does
   not query Prometheus or open the ledger.
