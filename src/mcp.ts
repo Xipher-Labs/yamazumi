@@ -128,11 +128,11 @@ const TOOLS: Tool[] = [
   {
     name: "compare_before_after", title: "Before / after a change",
     description: "Compares same-length windows around a cut (a CI fix or a queue policy landing): merge-group minutes, PRs per hour, queue yield, manual removals, runner wait and runner hours per merged PR. Give a cut time or a list of PRs whose last merge is the cut.",
-    inputSchema: { type: "object", properties: { ...repoProp, cut: { type: "string", description: "ISO time of the change" }, cut_after_prs: { type: "array", items: { type: "number" } }, span_hours: { type: "number", description: "Window per side (default 24)" } } },
+    inputSchema: { type: "object", properties: { ...repoProp, cut: { type: "string", description: "ISO time of the change" }, cut_after_prs: { type: "array", items: { type: "number" } }, span_hours: { type: "number", description: "Window per side (default 24)" }, base: { type: "string", description: "Merge target branch (default: the most common pull-request base)" } } },
     run: (a, c) => {
       const repo = repoOf(a, c), cut = a.cut ?? (a.cut_after_prs?.length ? cutAfterPrs(c.db, repo, a.cut_after_prs) : undefined);
       if (!cut) throw new Error("Pass cut (ISO time) or cut_after_prs.");
-      return { text: compare(c.db, repo, cut, Number(a.span_hours ?? 24)) };
+      return { text: compare(c.db, repo, cut, Number(a.span_hours ?? 24), a.base) };
     },
   },
 ];

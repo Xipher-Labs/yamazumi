@@ -5,6 +5,8 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `compare` counts pull requests merged into the repository's base branch (most common
+  `base_ref`, or `--base` / config `base`) instead of always using `staging`.
 - The HTML report (`yamazumi up`, `report --html`) renders when attribution ran and agent spend
   is zero. It still asks for `attribute` only when attribution has never run.
 - npm publish readiness: `prepublishOnly` builds and tests, and a `v*` tag workflow publishes
