@@ -5,6 +5,8 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `snapshot` writes a local SQLite backup with the price book, fleet config and a hash
+  manifest. It refuses to overwrite an existing directory and does not record source paths.
 - `economics` groups resolved changes by initiative, feature, task, model, concurrency and
   complexity. It keeps API-equivalent cost, allocated cash, CI, marginal annotations and
   confirmed rework separate. Cash allocation is blocked when a call has no price. Window
