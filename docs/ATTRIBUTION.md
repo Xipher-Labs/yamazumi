@@ -152,3 +152,22 @@ repository with about 2,000 merged agent PRs a month; figures are aggregates):
 - a session working on another project charged USD 1,285 to a documentation PR, because it
   mentioned the same PR numbers;
 - Orca dispatch records kept charging PRs after they closed.
+
+### Observation boundaries and agentsview
+
+The auto collector prefers the local [agentsview](https://github.com/kenn-io/agentsview) archive.
+Refreshing it preserves an existing session `repo_url`. agentsview itself does not write
+that remote: identity comes from another collector (for example Codex) or stays empty.
+
+A GitHub remote that names a different `owner/name` blocks direct and coordination charges
+for that session. Spend stays in the unattributed bucket with note `foreign-repo`. A
+session with no remote can still match a same-named branch; that match is heuristic.
+`yamazumi check` flags pull requests charged only through a branch name.
+
+Coordination shares still use the session's current pull-request evidence. `--as-of` cuts
+which coordination calls are priced; it does not rebuild historical allocation weights.
+
+Use `export:changes --as-of 2026-01-03T12:00:00Z` to bound resolutions, reversions
+and token calls by event time. The cohort end (`--to`) is exclusive. Omit `--as-of`
+for retrospective outcomes. Current titles, links and allocation weights still apply.
+Use a dated ledger snapshot for exact historical replay.

@@ -28,9 +28,11 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
            structured_pr_links, entrypoint, session_kind, is_automated
     FROM sessions WHERE deleted_at IS NULL`).all() as any[];
 
-  const upSession = db.prepare(`INSERT OR REPLACE INTO sessions
+  const upSession = db.prepare(`INSERT INTO sessions
     (tool, session_id, parent_session_id, originator, start_cwd, start_branch, source_file)
-    VALUES (?,?,?,?,?,?,?)`);
+    VALUES (?,?,?,?,?,?,?) ON CONFLICT(tool,session_id) DO UPDATE SET
+      parent_session_id=excluded.parent_session_id, originator=excluded.originator,
+      start_cwd=excluded.start_cwd, start_branch=excluded.start_branch, source_file=excluded.source_file`);
   const upEvidence = db.prepare(`INSERT INTO session_pr_evidence(tool,session_id,repo,pr_number,kind,hits)
     VALUES (?,?,?,?,'pr-link',1) ON CONFLICT DO NOTHING`);
   const ctx = new Map<string, { tool: string; sid: string; agentId: string | null; cwd: string | null; branch: string | null; parent: string | null }>();

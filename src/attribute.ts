@@ -4,6 +4,14 @@ import type { DatabaseSync } from "node:sqlite";
 const BASES = "('main','master','staging','HEAD','')";
 
 export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMinPrs?: number; orchestratorMinPrs?: number } = {}) {
+  // Prefer explicit GitHub identity to weak branch evidence. Keep unknown remotes unresolved.
+  db.exec("DROP TABLE IF EXISTS temp.foreign_sessions; CREATE TEMP TABLE foreign_sessions(tool TEXT, session_id TEXT, PRIMARY KEY(tool,session_id))");
+  const block = db.prepare("INSERT INTO foreign_sessions VALUES (?,?)");
+  for (const s of db.prepare("SELECT tool,session_id,repo_url FROM sessions WHERE repo_url IS NOT NULL").iterate()) {
+    const remote = String(s.repo_url).trim().replace(/\/+$/, "").replace(/\.git$/i, "");
+    const name = remote.match(/^(?:(?:https?:\/\/|ssh:\/\/)?(?:[^/]+@)?github\.com[:/])?([\w.-]+\/[\w.-]+)$/i)?.[1];
+    if (name && name.toLowerCase() !== repo.toLowerCase()) block.run(s.tool, s.session_id);
+  }
   const minPrs = opts.coordinatorMinPrs ?? 4;
   // A session with evidence on this many PRs runs a campaign (dispatch, merges, polling). When it
   // stands in a PR's worktree it is still orchestrating, so branch evidence does not charge it.
@@ -59,8 +67,9 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         row_number() OVER (PARTITION BY b.tool, b.call_id ORDER BY w.created_at) rn
       FROM call_branch b JOIN pr_window w ON w.head_ref = b.wt_branch
         AND julianday(b.ts) BETWEEN w.j0 AND w.j1)
-    SELECT b.tool, b.call_id, r.number AS pr_rec, wt.number AS pr_wt
+    SELECT b.tool, b.call_id, CASE WHEN f.tool IS NULL THEN r.number END AS pr_rec, CASE WHEN f.tool IS NULL THEN wt.number END AS pr_wt
     FROM call_branch b
+    LEFT JOIN foreign_sessions f ON f.tool=b.tool AND f.session_id=b.session_id
     LEFT JOIN r ON r.tool = b.tool AND r.call_id = b.call_id AND r.rn = 1
     LEFT JOIN wt ON wt.tool = b.tool AND wt.call_id = b.call_id AND wt.rn = 1;
   CREATE INDEX ix_cpb ON call_pr_branch(tool, call_id);
@@ -201,6 +210,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
   CREATE TABLE call_attr AS
     SELECT c.tool, c.call_id,
       CASE
+        WHEN f.tool IS NOT NULL THEN NULL
         WHEN cd.pr IS NULL AND sc.cls = 'orchestrator' THEN NULL
         WHEN pb.pr_rec IS NOT NULL THEN pb.pr_rec
         WHEN cd.pr IS NOT NULL THEN cd.pr
@@ -210,6 +220,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         WHEN sc.cls = 'focused' THEN sc.top_pr
       END AS pr_number,
       CASE
+        WHEN f.tool IS NOT NULL THEN '6-unattributed'
         WHEN cd.pr IS NULL AND sc.cls = 'orchestrator' THEN '5-coordination'
         WHEN pb.pr_rec IS NOT NULL THEN '1-branch'
         WHEN cd.pr IS NOT NULL THEN '2-orca-dispatch'
@@ -219,10 +230,11 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         WHEN sc.cls = 'focused' THEN '4-session'
         ELSE '6-unattributed'
       END AS rule,
-      CASE WHEN pb.pr_rec IS NULL AND cd.pr IS NULL AND pb.pr_wt IS NULL AND oc.session_id IS NULL AND coalesce(sc.cls, '') NOT IN ('coordinator', 'orchestrator')
+      CASE WHEN f.tool IS NOT NULL THEN 'foreign-repo' WHEN pb.pr_rec IS NULL AND cd.pr IS NULL AND pb.pr_wt IS NULL AND oc.session_id IS NULL AND coalesce(sc.cls, '') NOT IN ('coordinator', 'orchestrator')
         AND ac.call_id IS NOT NULL THEN 'after-close' END AS note
     FROM llm_calls c
     JOIN call_pr_branch pb USING(tool, call_id)
+    LEFT JOIN foreign_sessions f ON f.tool=c.tool AND f.session_id=c.session_id
     LEFT JOIN call_after_close ac ON ac.tool = c.tool AND ac.call_id = c.call_id
     LEFT JOIN call_dispatch cd ON cd.tool = c.tool AND cd.call_id = c.call_id
     LEFT JOIN orca_coordinators oc ON oc.tool = c.tool AND oc.session_id = c.session_id
