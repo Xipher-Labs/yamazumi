@@ -246,26 +246,21 @@ array, or a changing count leaves `jobs_sampled = 0`, so the next collect retrie
 Skipped jobs count toward the total.
 
 Archives collected before this change may have marked a run sampled after the first page
-of 100 jobs. Those runs have exactly 100 stored jobs. This change does not rewrite any
-database. On a **copy** of the ledger, never on a production file:
+of 100 jobs. Those runs have exactly 100 stored jobs. Collection itself does not rewrite
+them. Use the controlled backfill on a **copy** of the ledger, never on a production file:
 
-1. Back up the SQLite file.
-2. Find candidate runs:
+```bash
+# Dry-run is the default: lists candidate runs and writes nothing.
+node src/cli.ts ci-backfill-jobs --db /path/to/ledger-copy.db
 
-```sql
-SELECT r.repo, r.run_id
-FROM ci_runs r
-JOIN (
-  SELECT repo, run_id, count(*) n FROM ci_jobs GROUP BY 1, 2
-) j ON j.repo = r.repo AND j.run_id = r.run_id
-WHERE r.jobs_sampled = 1 AND j.n = 100;
+# Reset jobs_sampled so the next collect retries those runs.
+node src/cli.ts ci-backfill-jobs --db /path/to/ledger-copy.db --apply
+node src/cli.ts collect:ci --db /path/to/ledger-copy.db --repo owner/name --ci-job-sample 10
 ```
 
-3. Set `jobs_sampled = 0` for those runs.
-4. Collect again with the same `--ci-job-sample`.
-
-A run that truly has exactly 100 jobs is fetched again and marked sampled. Do not run
-this backfill against a production ledger.
+`--apply` refuses the default ledger path unless `--confirm-copy` is set. A run that truly
+has exactly 100 jobs is fetched again and marked sampled. Do not run this backfill against
+a production ledger.
 
 Green latency counts a merge-group SHA only when every run observed for that SHA **in
 the window** is completed and every conclusion is `success`. Timed-out, failed,

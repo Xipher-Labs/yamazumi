@@ -14,6 +14,7 @@ import { collectOrca } from "./collectors/orca.ts";
 import { collectOtel } from "./collectors/otel.ts";
 import { collectAgentsview } from "./collectors/agentsview.ts";
 import { collectBilling, collectCi } from "./collectors/ci.ts";
+import { backfillExactHundredJobs } from "./ci-backfill.ts";
 import { snapshotRunners, watchRunners } from "./collectors/runners.ts";
 import { collectCodexState } from "./collectors/codex-state.ts";
 import { attribute } from "./attribute.ts";
@@ -80,6 +81,8 @@ const { values, positionals } = parseArgs({
     "agent-config": { type: "string", default: join(homedir(), ".config/yamazumi/agent.json") },
     "ci-since": { type: "string" },                  // default: 30 days ago
     "ci-job-sample": { type: "string", default: "10" }, // fetch jobs for 1 run in N
+    apply: { type: "boolean", default: false },         // ci-backfill-jobs: write jobs_sampled=0 (default is dry-run)
+    "confirm-copy": { type: "boolean", default: false }, // ci-backfill-jobs --apply: required for the default ledger path
     every: { type: "string", default: "60" },
     months: { type: "string", default: "3" },
     "half-months": { type: "boolean", default: false }, // `months --half-months`: 1st–15th and 16th–end
@@ -137,7 +140,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-backfill-jobs [--apply] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -239,6 +242,14 @@ if (cmd === "agent" && sub === "install") {
 }
 
 const db = openDb(values.db!);
+if (cmd === "ci-backfill-jobs") {
+  const defaultDb = join(homedir(), ".local/share/yamazumi/metrics.db");
+  if (values.apply && values.db === defaultDb && !values["confirm-copy"]) {
+    throw new Error("usage: ci-backfill-jobs --apply needs a copy of the ledger, or --confirm-copy for the default path. Dry-run is the default.");
+  }
+  console.log(JSON.stringify(backfillExactHundredJobs(db, { apply: !!values.apply, repo: values.repo }), null, 2));
+  process.exit(0);
+}
 if (cmd === "hub" && sub === "serve") {
   // Optional --repo: recompute attribution (and export to DevLake if configured) after pushes.
   let timer: NodeJS.Timeout | null = null;
