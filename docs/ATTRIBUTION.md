@@ -170,4 +170,5 @@ which coordination calls are priced; it does not rebuild historical allocation w
 Use `export:changes --as-of 2026-01-03T12:00:00Z` to bound resolutions, reversions
 and token calls by event time. The cohort end (`--to`) is exclusive. Omit `--as-of`
 for retrospective outcomes. Current titles, links and allocation weights still apply.
-Use a dated ledger snapshot for exact historical replay.
+Use `yamazumi replay --checkpoint DIR` on a dated snapshot for historical replay.
+The checkpoint records attribution version, the price-book hash and observed events.

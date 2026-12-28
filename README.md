@@ -84,6 +84,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 | `ci-telemetry --telemetry FILE` | Summarize a local Prometheus `query_range` export: host CPU, pressure and related signals |
 | `economics [--economics FILE]` | Experimental cohort costs: API equivalents, allocated cash, CI, rework and observational windows |
 | `snapshot --out DIR --revision SHA` | Local SQLite checkpoint with the price book, fleet config and SHA-256 hashes |
+| `replay --checkpoint DIR` | Rebuild change costs from a checkpoint using its ledger and historical prices |
 | `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
 | `months [--months 3]` | Calendar months side by side, with how much agent data each month has |
 | `ui` | The local dashboard alone, without collecting (`up --no-serve` collects without it) |
@@ -199,7 +200,8 @@ The SQLite backup contains **all repositories and private metadata in that datab
 Keep it local. Each checkpoint includes the price book, fleet config, runtime version
 and SHA-256 hashes. The manifest records file names only, never the source paths of the
 database, price book or fleet file. Keep the economics annotations separately alongside
-the report. For replay use a writable copy of ledger.db with --db, --prices and --ci-fleet,
-the same code revision, original dates and observation cutoff. File permissions
-discourage edits but do not make a checkpoint tamper-proof. A checkpoint is a local
-copy, not an immutable event log.
+the report. `yamazumi replay --checkpoint DIR --repo org/app` verifies the hashes, copies
+the ledger to a temporary file, re-runs attribution and prices changes with the captured
+price book. File permissions discourage edits but do not make a checkpoint tamper-proof.
+The events log records observed pull-request and CI timestamps. It is not a substitute
+for the ledger backup.
