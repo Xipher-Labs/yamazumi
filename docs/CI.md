@@ -294,7 +294,18 @@ Run `yamazumi ci-telemetry --telemetry signals.json --from 2026-01-01 --to 2026-
 The command reads a local JSON object and does not open the ledger. Each key is a
 Prometheus `query_range` response. Aggregate to one series per host or instance, with
 equal time steps. The summary reports the inferred step, whether samples sit on that
-grid from `--from`, and how many timestamps are missing between observed samples.
+grid from `--from`, and how many timestamps are missing, including the start and end of
+the window.
+
+An optional live query uses the same summary:
+
+```bash
+yamazumi ci-telemetry --prometheus http://127.0.0.1:9090 --telemetry-queries queries.json \
+  --from 2026-01-01T00:00:00Z --to 2026-01-08T00:00:00Z --step 60
+```
+
+`queries.json` maps each supported signal name to PromQL. The query window is aligned to
+`--step`. No credentials are stored.
 
 For `busyCores` use
 `sum by(instance)(rate(node_cpu_seconds_total{mode=~"user|system|nice|irq|softirq"}[5m]))`.
@@ -303,8 +314,10 @@ Other optional keys are `ioPressure`, `memoryPressure`, `throttle`, `steal` and
 `cacheHits` (ratios), `diskLatency` (seconds), `network` (bytes/s), `peakRss` (bytes),
 `cpuRate` (CPU seconds/s) and `oomIncrease` (events per query window). Counters are
 not summed over overlapping windows. `missing` counts invalid returned values.
-No server credentials or remote requests are required. Compare with `ci-capacity`
+The file importer needs no server credentials. The live query talks only to the
+Prometheus URL you pass; it stores no credentials. Compare with `ci-capacity`
 over the same range before changing runner counts.
 
-Still open: an optional live Prometheus query, attribution of samples to cgroups or
-jobs, and correlation of host pressure with merge-queue waits.
+Still open: attribution of samples to cgroups or jobs, and correlation of host pressure
+with merge-queue waits. Those need job-level labels and a comparison that does not treat
+correlation as cause.

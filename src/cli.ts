@@ -32,7 +32,7 @@ import { exportDataroom } from "./dataroom.ts";
 import { ciCost, ciCostMarkdown } from "./ci-cost.ts";
 import { fleetSavings, ciSavingsMarkdown } from "./ci-savings.ts";
 import { ciCapacity, ciCapacityMarkdown } from "./ci-capacity.ts";
-import { summarizeTelemetry } from "./telemetry.ts";
+import { fetchPrometheusRange, summarizeTelemetry } from "./telemetry.ts";
 import { halfMonthsBack, monthRows, monthsBack, monthsMarkdown, periodRows, spansBack } from "./months.ts";
 import { queueHealth, queueMarkdown } from "./queue.ts";
 import { detect, initReport, loadConfig, writeConfig } from "./setup.ts";
@@ -96,6 +96,9 @@ const { values, positionals } = parseArgs({
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
     teams: { type: "string", default: join(homedir(), ".config/yamazumi/teams.json") }, // breakdown: team mapping       // export:changes: csv | json
     telemetry: { type: "string" },
+    prometheus: { type: "string" },                     // ci-telemetry: optional Prometheus base URL
+    "telemetry-queries": { type: "string" },            // ci-telemetry: JSON map of signal name to PromQL
+    step: { type: "string", default: "60" },            // ci-telemetry live query step, seconds
     "as-of": { type: "string" },
     "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
     cut: { type: "string" },                            // compare: ISO time of the change
@@ -140,7 +143,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes [--as-of ISO] | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-telemetry --telemetry FILE | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes [--as-of ISO] | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-telemetry --telemetry FILE | ci-telemetry --prometheus URL --telemetry-queries FILE | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -242,8 +245,15 @@ if (cmd === "agent" && sub === "install") {
 }
 
 if (cmd === "ci-telemetry") {
-  if (!values.telemetry) throw new Error("--telemetry FILE is required");
-  const rows = summarizeTelemetry(JSON.parse(readFileSync(values.telemetry, "utf8")), values.from!, values.to!);
+  let input: Record<string, any>;
+  if (values.prometheus) {
+    if (!values["telemetry-queries"]) throw new Error("--prometheus needs --telemetry-queries FILE");
+    input = await fetchPrometheusRange(values.prometheus, JSON.parse(readFileSync(values["telemetry-queries"]!, "utf8")), values.from!, values.to!, Number(values.step));
+  } else {
+    if (!values.telemetry) throw new Error("--telemetry FILE is required unless --prometheus is set");
+    input = JSON.parse(readFileSync(values.telemetry, "utf8"));
+  }
+  const rows = summarizeTelemetry(input, values.from!, values.to!);
   console.log(JSON.stringify(rows, null, 2));
   process.exit(0);
 }
