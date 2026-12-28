@@ -68,3 +68,12 @@ test("promotion PRs are not counted as changes", () => {
   const ids = exportChanges(db, REPO, PRICES, { asOf: "2026-03-01T00:00:00Z" }).map((r) => r.id);
   assert.ok(!ids.includes("pr-7") && !ids.includes("pr-8"));
 });
+
+test("historical exports cannot see tomorrow's revert", () => {
+  const db = fixture();
+  const rows = exportChanges(db, REPO, PRICES, { asOf: "2026-01-03T12:00:00Z" });
+  assert.deepEqual(rows.map(r => r.id), ["pr-1","pr-2","pr-3"]);
+  assert.equal(rows.at(-1)?.status, "pending");
+  assert.equal(exportChanges(db, REPO, PRICES, { to: "2026-01-03T00:20:00Z" }).length, 2);
+  db.close();
+});

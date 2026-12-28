@@ -94,6 +94,7 @@ const { values, positionals } = parseArgs({
     pr: { type: "string" },                             // explain: pull request number                          // report: cover title
     by: { type: "string", default: "tier,executor,size" }, // breakdown: comma list of dimensions
     teams: { type: "string", default: join(homedir(), ".config/yamazumi/teams.json") }, // breakdown: team mapping       // export:changes: csv | json
+    "as-of": { type: "string" },
     "window-days": { type: "string", default: "30" },  // observation window before a merged change counts as kept
     cut: { type: "string" },                            // compare: ISO time of the change
     "cut-after-prs": { type: "string" },                // compare: cut at the last merge of these PRs (comma list)
@@ -137,7 +138,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes [--as-of ISO] | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -363,7 +364,7 @@ if (cmd === "attribute" || cmd === "report") {
   }
 }
 if (cmd === "export:changes") {
-  const rows = exportChanges(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]) });
+  const rows = exportChanges(db, repo, values.prices!, { from: values.from, to: values.to, asOf: values["as-of"], windowDays: Number(values["window-days"]) });
   const body = values.format === "json" ? JSON.stringify(rows, null, 2) + "\n" : changesCsv(rows);
   if (values.out) writeFileSync(values.out, body); else process.stdout.write(body);
 }

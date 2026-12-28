@@ -29,16 +29,17 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
   const price = loadPricer(pricesPath);
   const windowDays = opts.windowDays ?? 30;
   const asOf = opts.asOf ?? new Date().toISOString();
+  if (!Number.isFinite(Date.parse(asOf))) throw new Error("Invalid asOf timestamp");
   const from = opts.from ?? "0000";
   const to = opts.to ?? "9999"; // exclusive, like every other period in the ledger
   // Promotions (a long-lived branch such as staging, or release/*, merged into another branch)
   // move changes that were already counted; they are not changes themselves.
   const prs = db.prepare(`SELECT number, title, created_at, merged_at, closed_at FROM prs
-    WHERE repo=? AND coalesce(merged_at, closed_at) IS NOT NULL AND coalesce(merged_at, closed_at) BETWEEN ? AND ?
-      AND NOT (coalesce(head_ref, '') LIKE 'release/%' OR coalesce(head_ref, '') IN (SELECT DISTINCT base_ref FROM prs WHERE repo=? AND base_ref IS NOT NULL))`).all(repo, from, to, repo) as any[];
+    WHERE repo=? AND coalesce(merged_at, closed_at) IS NOT NULL AND coalesce(merged_at, closed_at) >= ? AND coalesce(merged_at, closed_at) < ? AND julianday(coalesce(merged_at, closed_at)) <= julianday(?)
+      AND NOT (coalesce(head_ref, '') LIKE 'release/%' OR coalesce(head_ref, '') IN (SELECT DISTINCT base_ref FROM prs WHERE repo=? AND base_ref IS NOT NULL AND julianday(created_at)<=julianday(?)))`).all(repo, from, to, asOf, repo, asOf) as any[];
 
   const reverted = new Set<number>();
-  for (const p of db.prepare("SELECT title FROM prs WHERE repo=? AND merged_at IS NOT NULL").all(repo) as { title: string }[])
+  for (const p of db.prepare("SELECT title FROM prs WHERE repo=? AND julianday(merged_at) <= julianday(?)").all(repo, asOf) as { title: string }[])
     if (REVERT.test(p.title ?? "")) for (const m of p.title.matchAll(PR_REF)) reverted.add(Number(m[1]));
 
   const cost = new Map<number, { direct: number; coord: number; tokens: number }>();
@@ -52,14 +53,14 @@ export function exportChanges(db: DatabaseSync, repo: string, pricesPath: string
   for (const r of db.prepare(`SELECT a.pr_number n, c.model, ${sums}
       FROM llm_calls c JOIN call_attr a USING(tool, call_id)
       WHERE a.rule IN ('1-branch','2-orca-dispatch','3-worktree','4-session') AND a.pr_number IS NOT NULL
-      GROUP BY a.pr_number, c.model`).all() as any[]) {
+      AND julianday(c.ts)<=julianday(?) GROUP BY a.pr_number, c.model`).all(asOf) as any[]) {
     const usd = price(r);
     if (usd == null) unpriced += r.calls;
     add(r.n, "direct", usd ?? 0, r.output_tokens);
   }
   const coordSessions = db.prepare(`SELECT c.tool, c.session_id, c.model, ${sums}
       FROM llm_calls c JOIN call_attr a USING(tool, call_id) WHERE a.rule = '5-coordination'
-      GROUP BY c.tool, c.session_id, c.model`).all() as any[];
+      AND julianday(c.ts)<=julianday(?) GROUP BY c.tool, c.session_id, c.model`).all(asOf) as any[];
   const shares = new Map<string, { n: number; share: number }[]>();
   for (const r of db.prepare("SELECT tool, session_id, pr_number n, share FROM coord_alloc").all() as any[]) {
     const k = r.tool + "\t" + r.session_id;
