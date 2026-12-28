@@ -5,6 +5,10 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- **Metric change:** `compare` counts a merge group as green only when every observed run of
+  that SHA in the window completed with `success`. Timed-out, failed, cancelled and still-running
+  groups stay out of green latency. `collect:ci` pages through every job of a sampled run and
+  leaves the run pending when a page is incomplete or the job count changes.
 - Issue keys are no longer hardcoded to `LIC-N`. Config `issue_pattern` (default
   `[A-Z][A-Z0-9]+-\d+`) plus `#N` is used by GitHub collection, Orca dispatch refs and
   attribution.

@@ -112,6 +112,25 @@ export async function collectCi(db: DatabaseSync, repo: string, o: Opts) {
   }
 }
 
+/** Never mark a run complete on a partial page, quota stop or changing job list. */
+async function allJobs(repo: string, id: number, reserve: number) {
+  const jobs = new Map<number, any>();
+  let expected: number | undefined;
+  for (let page = 1; page <= 50; page++) {
+    const result = await rest(`repos/${repo}/actions/runs/${id}/jobs?filter=all&per_page=100&page=${page}`, reserve);
+    if (!Array.isArray(result.jobs)) throw new Error(`Incomplete job list for run ${id}: missing jobs`);
+    expected ??= result.total_count;
+    const before = jobs.size;
+    for (const job of result.jobs) jobs.set(job.id, job);
+    if (!Number.isSafeInteger(expected) || result.total_count !== expected || jobs.size > expected!)
+      throw new Error(`Job count changed for run ${id}, retry collection`);
+    if (jobs.size === expected) return [...jobs.values()];
+    if (jobs.size === before || result.jobs.length < 100)
+      throw new Error(`Incomplete job list for run ${id}: ${jobs.size}/${expected}`);
+  }
+  throw new Error(`Incomplete job list for run ${id}: exceeded page limit`);
+}
+
 /** Jobs of 1 completed run in `jobSample`, newest first, six requests at a time. */
 export async function collectJobs(db: DatabaseSync, repo: string, o: Opts & { until?: string }) {
   const log = o.log ?? console.error;
@@ -123,7 +142,7 @@ export async function collectJobs(db: DatabaseSync, repo: string, o: Opts & { un
   const mark = db.prepare("UPDATE ci_runs SET jobs_sampled=1 WHERE repo=? AND run_id=?");
   let k = 0;
   for (let i = 0; i < pending.length; i += 6) {
-    const got = await Promise.allSettled(pending.slice(i, i + 6).map(async ({ run_id }) => ({ run_id, jobs: (await rest(`repos/${repo}/actions/runs/${run_id}/jobs?filter=all&per_page=100`, o.reserve)).jobs })));
+    const got = await Promise.allSettled(pending.slice(i, i + 6).map(async ({ run_id }) => ({ run_id, jobs: await allJobs(repo, run_id, o.reserve) })));
     db.exec("BEGIN");
     for (const r of got) {
       if (r.status === "rejected") continue;
