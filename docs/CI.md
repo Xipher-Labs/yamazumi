@@ -237,3 +237,38 @@ Each row shows:
 
 The command ends with the most expensive changes and the signals that usually explain them:
 coordination share, size, time open and CI runs.
+
+### Collection integrity
+
+Job samples include every attempt and every page (`filter=all`). Collection compares the
+stored jobs with GitHub's `total_count`. A short page, a quota stop, a missing `jobs`
+array, or a changing count leaves `jobs_sampled = 0`, so the next collect retries that run.
+Skipped jobs count toward the total.
+
+Archives collected before this change may have marked a run sampled after the first page
+of 100 jobs. Those runs have exactly 100 stored jobs. This change does not rewrite any
+database. On a **copy** of the ledger, never on a production file:
+
+1. Back up the SQLite file.
+2. Find candidate runs:
+
+```sql
+SELECT r.repo, r.run_id
+FROM ci_runs r
+JOIN (
+  SELECT repo, run_id, count(*) n FROM ci_jobs GROUP BY 1, 2
+) j ON j.repo = r.repo AND j.run_id = r.run_id
+WHERE r.jobs_sampled = 1 AND j.n = 100;
+```
+
+3. Set `jobs_sampled = 0` for those runs.
+4. Collect again with the same `--ci-job-sample`.
+
+A run that truly has exactly 100 jobs is fetched again and marked sampled. Do not run
+this backfill against a production ledger.
+
+Green latency counts a merge-group SHA only when every run observed for that SHA **in
+the window** is completed and every conclusion is `success`. Timed-out, failed,
+cancelled and skipped groups stay out of the green percentiles. A group with a run still
+in progress is omitted. Failure and cancellation shares may overlap. Runs of the same
+SHA that fall in different `compare` windows are grouped inside each window.

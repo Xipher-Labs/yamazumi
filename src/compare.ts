@@ -46,9 +46,9 @@ function metrics(db: DatabaseSync, repo: string, w: Window, base: string) {
   const groups = db.prepare(`SELECT conclusion_set, minutes FROM (
       SELECT group_concat(DISTINCT conclusion) conclusion_set,
              (julianday(max(updated_at)) - julianday(min(created_at))) * 1440 minutes
-      FROM ci_runs WHERE repo=? AND event='merge_group' AND created_at >= ? AND created_at < ? AND status='completed'
-      GROUP BY head_sha)`).all(repo, w.from, w.to) as { conclusion_set: string; minutes: number }[];
-  const ok = groups.filter((g) => !/failure|cancelled/.test(g.conclusion_set ?? ""));
+      FROM ci_runs WHERE repo=? AND event='merge_group' AND created_at >= ? AND created_at < ? AND head_sha IS NOT NULL
+      GROUP BY head_sha HAVING count(*) = sum(CASE WHEN status='completed' AND conclusion IS NOT NULL THEN 1 ELSE 0 END))`).all(repo, w.from, w.to) as { conclusion_set: string; minutes: number }[];
+  const ok = groups.filter((g) => g.conclusion_set === "success");
   const merged = one(`SELECT count(*) n FROM prs WHERE repo=? AND base_ref=? AND merged_at >= ? AND merged_at < ?`, repo, base, w.from, w.to).n;
   const q = one(`SELECT sum(kind='AddedToMergeQueueEvent') adds,
       sum(kind='RemovedFromMergeQueueEvent' AND lower(detail)='merged') merged_out,
