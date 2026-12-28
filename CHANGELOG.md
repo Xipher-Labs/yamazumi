@@ -5,6 +5,8 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- The HTML report (`yamazumi up`, `report --html`) renders when attribution ran and agent spend
+  is zero. It still asks for `attribute` only when attribution has never run.
 - npm publish readiness: `prepublishOnly` builds and tests, and a `v*` tag workflow publishes
   `yamazumi` with provenance. This is the first npm release; the package is not on the registry yet.
 - `ci-savings` also prices the same jobs at Depot, Blacksmith and Ubicloud, with a table of prices
