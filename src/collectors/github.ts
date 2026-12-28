@@ -1,6 +1,7 @@
 // Server-side truth: pull requests from GitHub (via the authenticated `gh` CLI).
 import type { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
+import { primaryIssueFromBody } from "../issue.ts";
 
 const QUERY = `query($owner:String!,$name:String!,$cursor:String){
   repository(owner:$owner,name:$name){
@@ -54,7 +55,7 @@ async function graphql(vars: Record<string, string | null>, log: (s: string) => 
   }
 }
 
-export async function collectGithub(db: DatabaseSync, repo: string, since: string, log = console.error) {
+export async function collectGithub(db: DatabaseSync, repo: string, since: string, log = console.error, issuePattern?: string) {
   const [owner, name] = repo.split("/");
   const up = db.prepare(`INSERT OR REPLACE INTO prs
     (repo,number,title,state,is_draft,author,head_ref,base_ref,created_at,merged_at,closed_at,additions,deletions,changed_files,commits,codex_rounds,reviews,comments,labels,review_tier,executor,primary_issue)
@@ -82,7 +83,7 @@ export async function collectGithub(db: DatabaseSync, repo: string, since: strin
       const body: string = pr.body ?? "";
       const tier = body.match(/Review tier:\s*\**\s*([DNS])\b/i)?.[1]?.toUpperCase() ?? null;
       const executor = body.match(/Executor:\s*\**\s*([A-Za-z][\w.-]{0,40})/)?.[1] ?? null;
-      const issue = body.match(/Primary issue:\s*(#\d+|LIC-\d+)/i)?.[1] ?? null;
+      const issue = primaryIssueFromBody(body, issuePattern);
       const rounds = new Set<string>();
       delTr.run(repo, pr.number);
       for (const c of pr.commits.nodes) {

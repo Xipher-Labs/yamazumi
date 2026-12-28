@@ -11,9 +11,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { issueRefRes } from "../issue.ts";
 
 const PR_RES = [/pull\/(\d{2,6})\b/g, /\bPR[\s#:]*?(\d{3,6})\b/gi, /--pr[ =](\d{3,6})\b/g];
-const ISSUE_RES = [/#(\d{3,6})\b/g, /\b(LIC-\d+)\b/g];
 
 function refs(text: string, res: RegExp[]): string[] {
   const out = new Map<string, number>();
@@ -27,7 +27,8 @@ function refs(text: string, res: RegExp[]): string[] {
 
 const orcaKey = (sid: string) => (sid.includes("_") ? sid.split("_").slice(1).join("-") : sid);
 
-export function collectOrca(db: DatabaseSync, orcaDir: string, log = console.error) {
+export function collectOrca(db: DatabaseSync, orcaDir: string, log = console.error, issuePattern?: string) {
+  const ISSUE_RES = issueRefRes(issuePattern);
   const orchPath = join(orcaDir, "orchestration.db");
   const sessPath = join(orcaDir, "agent-session-domain.db");
   if (!existsSync(orchPath) || !existsSync(sessPath)) { log("[orca] databases not found, skipping"); return; }

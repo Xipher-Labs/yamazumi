@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
 export const CONFIG_PATH = join(homedir(), ".config/yamazumi/config.json");
-export type Config = { repo?: string; db?: string; collector?: "agentsview" | "native"; agentsviewDb?: string; base?: string };
+export type Config = { repo?: string; db?: string; collector?: "agentsview" | "native"; agentsviewDb?: string; base?: string; issue_pattern?: string };
 
 export function loadConfig(path = CONFIG_PATH): Config {
   try { return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {}; } catch { return {}; }

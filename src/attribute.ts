@@ -159,7 +159,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
         row_number() OVER (PARTITION BY d.dispatch_id ORDER BY je.key, abs(julianday(p.created_at) - d.j0)) rn
       FROM d, json_each(d.issue_refs) je
       JOIN prs p ON p.repo = '${repo}'
-        AND p.primary_issue = CASE WHEN je.value LIKE 'LIC-%' THEN je.value ELSE '#' || je.value END
+        AND p.primary_issue = CASE WHEN je.value GLOB '[0-9]*' AND je.value NOT GLOB '*[^0-9]*' THEN '#' || je.value ELSE je.value END
         AND julianday(p.created_at) BETWEEN d.j0 - 7 AND d.j0 + 7)
     SELECT d.dispatch_id, coalesce(e.pr, i.pr) AS pr, CASE WHEN e.pr IS NOT NULL THEN 'pr-ref' ELSE 'issue-ref' END AS via
     FROM d
