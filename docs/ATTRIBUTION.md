@@ -164,8 +164,15 @@ for that session. Spend stays in the unattributed bucket with note `foreign-repo
 session with no remote can still match a same-named branch; that match is heuristic.
 `yamazumi check` flags pull requests charged only through a branch name.
 
-Coordination shares still use the session's current pull-request evidence. `--as-of` cuts
-which coordination calls are priced; it does not rebuild historical allocation weights.
+Coordination shares still use the session's current pull-request evidence. A `pr-link` or
+`cwd-pr` counts 10; a mention counts by hits. Evidence for another repository is ignored.
+`--as-of` cuts which coordination calls are priced; it does not rebuild historical
+allocation weights. Commit trailers classify a session; they are not yet a separate
+coordination weight.
+
+agentsview collection is covered with a synthetic archive that includes extra session
+columns, Claude sub-agents, per-message usage, session-level `usage_events` and tool-call
+PR mentions. The collector still stores usage metadata only.
 
 Use `export:changes --as-of 2026-01-03T12:00:00Z` to bound resolutions, reversions
 and token calls by event time. The cohort end (`--to`) is exclusive. Omit `--as-of`

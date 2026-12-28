@@ -249,7 +249,7 @@ export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMin
   CREATE TABLE coord_alloc AS
     WITH ev AS (
       SELECT e.tool, e.session_id, e.pr_number,
-             sum(CASE WHEN e.kind = 'pr-link' THEN 10 * e.hits ELSE e.hits END) AS w
+             sum(CASE WHEN e.kind IN ('pr-link', 'cwd-pr') THEN 10 * e.hits ELSE e.hits END) AS w
       FROM session_pr_evidence e
       JOIN prs p ON p.repo = e.repo AND p.number = e.pr_number
       WHERE e.repo = '${repo}'
