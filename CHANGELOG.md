@@ -5,6 +5,9 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `ci-telemetry` summarizes a local Prometheus `query_range` export: mean, P95, peak,
+  invalid samples, inferred step, alignment to the window, and timestamp gaps. It does
+  not query Prometheus or open the ledger.
 - **Metric change:** `ci-savings`, the PDF, the interactive report and the `ci_savings` MCP tool
   cover each configured host. A host name matches a complete runner token, and the longest match
   wins, so `ci-host-1` does not take `ci-host-10` jobs. The sampling margin is missing when a

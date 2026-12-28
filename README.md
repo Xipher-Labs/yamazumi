@@ -77,6 +77,7 @@ leave it. No real data yet? `yamazumi demo` builds a synthetic company to explor
 | `ci-cost` | CI wall-clock, runner and CPU hours, and dollars by week, runner class and workflow |
 | `ci-savings` | Self-hosted CI against GitHub-hosted: share of the server, price per minute and cost of each runner class, and what GitHub, Depot, Blacksmith and Ubicloud would have charged |
 | `ci-capacity` | Self-hosted sizing: runners, busy runners, occupancy, vCPU demand, cost per busy runner-hour |
+| `ci-telemetry --telemetry FILE` | Summarize a local Prometheus `query_range` export: host CPU, pressure and related signals |
 | `watch:runners` | Snapshot self-hosted runners every minute, for exact busy-runner P95 and peak |
 | `months [--months 3]` | Calendar months side by side, with how much agent data each month has |
 | `ui` | The local dashboard alone, without collecting (`up --no-serve` collects without it) |
