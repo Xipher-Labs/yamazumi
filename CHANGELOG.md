@@ -5,6 +5,9 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- The PDF capacity pages and the interactive report list every host. A declared host with no
+  sampled jobs stays visible as missing coverage, not as zero. Snapshot-only hosts keep unknown
+  runner sizes instead of dropping them.
 - **Metric change:** `ci-savings`, the PDF, the interactive report and the `ci_savings` MCP tool
   cover each configured host. A host name matches a complete runner token, and the longest match
   wins, so `ci-host-1` does not take `ci-host-10` jobs. The sampling margin is missing when a

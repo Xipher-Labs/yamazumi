@@ -275,9 +275,10 @@ SHA that fall in different `compare` windows are grouped inside each window.
 
 ### Interpreting estimates
 
-CLI, MCP, the PDF and the interactive report list each configured host. A declared host
+CLI, MCP, the PDF and the interactive report list each configured host, including capacity.
+A declared host with no sampled jobs is shown as missing coverage, not as zero. A declared host
 name matches a complete runner token separated by punctuation. The longest match wins,
-so `ci-host-1` does not claim `ci-host-10`.
+so `ci-host-1` does not claim `ci-host-10`. Snapshot-only hosts keep unknown runner sizes.
 
 The sampling margin assumes representative runs within workflow weeks. It is missing
 when a non-census stratum has fewer than two observations, including a week with no
