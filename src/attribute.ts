@@ -1,6 +1,8 @@
 // Attribution ladder (docs/ATTRIBUTION.md): branch -> worktree -> session link -> coordination -> unattributed.
 import type { DatabaseSync } from "node:sqlite";
 
+export const ATTRIBUTION_VERSION = 1;
+
 const BASES = "('main','master','staging','HEAD','')";
 
 export function attribute(db: DatabaseSync, repo: string, opts: { coordinatorMinPrs?: number; orchestratorMinPrs?: number } = {}) {

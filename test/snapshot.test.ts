@@ -44,6 +44,67 @@ test("a checkpoint manifest hashes local files and omits private paths", async (
   db.close();
 });
 
+test("a checkpoint records attribution version, historical prices and observed events", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "yz-snap-ver-")), dir = join(root, "snapshot");
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const db = openDb(join(root, "ledger.db"));
+  db.prepare("INSERT INTO prs (repo, number, title, state, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?)")
+    .run("org/app", 1, "Add search", "MERGED", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z");
+  db.prepare("INSERT INTO pr_events (repo, number, kind, at) VALUES (?,?,?,?)")
+    .run("org/app", 1, "MergedEvent", "2026-01-02T00:00:00Z");
+  await checkpoint(db, dir, "org/app", PRICES, { periods: [] }, "abc1234");
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  assert.equal(manifest.format, 2);
+  assert.equal(manifest.attributionVersion, 1);
+  const history = JSON.parse(readFileSync(join(dir, "prices-history.json"), "utf8"));
+  assert.equal(history.sha256, manifest.hashes["prices.json"]);
+  assert.ok(history.capturedAt);
+  const events = readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(events.some((e) => e.kind === "pr-merged" && e.number === 1));
+  assert.ok(events.some((e) => e.kind === "MergedEvent" && e.number === 1));
+  const text = JSON.stringify(manifest) + readFileSync(join(dir, "events.jsonl"), "utf8");
+  assert.ok(!text.includes(root) && !text.includes(PRICES));
+  db.close();
+});
+
+test("replay rebuilds change costs from the checkpoint after the live ledger moves", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "yz-replay-")), dir = join(root, "snapshot");
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const dbPath = join(root, "ledger.db");
+  const db = openDb(dbPath);
+  db.prepare("INSERT INTO prs (repo, number, title, state, head_ref, base_ref, created_at, merged_at, closed_at) VALUES (?,?,?,?,?,?,?,?,?)")
+    .run("org/app", 1, "Add search", "MERGED", "feature/search", "main", "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-02T00:00:00Z");
+  db.prepare("INSERT INTO sessions (tool, session_id, start_branch) VALUES (?,?,?)").run("agent", "s1", "feature/search");
+  db.prepare("INSERT INTO llm_calls (tool, call_id, session_id, ts, model, branch, input_tokens, output_tokens) VALUES (?,?,?,?,?,?,?,?)")
+    .run("agent", "c1", "s1", "2026-01-01T12:00:00Z", "model-a", "feature/search", 1e6, 0);
+  const { attribute } = await import("../src/attribute.ts");
+  attribute(db, "org/app");
+  await checkpoint(db, dir, "org/app", PRICES, { periods: [] }, "abc1234");
+  db.prepare("UPDATE llm_calls SET input_tokens = 2e6 WHERE call_id = 'c1'").run();
+  db.close();
+  const { replayCheckpoint } = await import("../src/snapshot.ts");
+  const replayed = await replayCheckpoint(dir, "org/app", { from: "2026-01-01", to: "2026-02-01", asOf: "2026-03-01T00:00:00Z" });
+  assert.equal(replayed.changes[0].direct_usd, 1);
+  const live = openDb(dbPath);
+  attribute(live, "org/app");
+  const { exportChanges } = await import("../src/export-changes.ts");
+  assert.equal(exportChanges(live, "org/app", PRICES, { from: "2026-01-01", to: "2026-02-01", asOf: "2026-03-01T00:00:00Z" })[0].direct_usd, 2);
+  live.close();
+});
+
+test("replay refuses a checkpoint whose hashes no longer match", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "yz-replay-bad-")), dir = join(root, "snapshot");
+  t.after(() => rmSync(root, { force: true, recursive: true }));
+  const db = openDb(join(root, "ledger.db"));
+  await checkpoint(db, dir, "org/app", PRICES, {}, "abc1234");
+  db.close();
+  const { writeFileSync, chmodSync } = await import("node:fs");
+  chmodSync(join(dir, "prices.json"), 0o600);
+  writeFileSync(join(dir, "prices.json"), "{\"models\":{}}");
+  const { replayCheckpoint } = await import("../src/snapshot.ts");
+  await assert.rejects(() => replayCheckpoint(dir, "org/app"), /hash/);
+});
+
 test("snapshot CLI writes a local checkpoint from a synthetic ledger", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "yz-snap-cli-"));
   t.after(() => rmSync(root, { force: true, recursive: true }));
