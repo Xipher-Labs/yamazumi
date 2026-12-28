@@ -47,6 +47,23 @@ import { addMember, loadAgentConfig, pushToHub, saveAgentConfig, serveHub } from
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400e3).toISOString().slice(0, 10);
 
+const USAGE = `usage:
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
+  yamazumi agent run|push --repo owner/name
+  yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
+  yamazumi hub add-member <name>
+  yamazumi init                               detect repo, GitHub access and agent logs
+  yamazumi up                                 collect, attribute, check and write the report
+  yamazumi demo                               synthetic ledger (another-boring-company/checkout) to try everything
+  yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`;
+
+// parseArgs rejects unknown flags, so --help / -h must be handled first.
+if (process.argv.slice(2).some((a) => a === "--help" || a === "-h")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   allowNegative: true,
@@ -136,16 +153,7 @@ const cmd = positionals[0];
 const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
-  console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
-  yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
-  yamazumi agent run|push --repo owner/name
-  yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
-  yamazumi hub add-member <name>
-  yamazumi init                               detect repo, GitHub access and agent logs
-  yamazumi up                                 collect, attribute, check and write the report
-  yamazumi demo                               synthetic ledger (another-boring-company/checkout) to try everything
-  yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`);
+  console.error(USAGE);
   process.exit(1);
 }
 

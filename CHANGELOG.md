@@ -5,6 +5,7 @@ always called out, because they change the numbers.
 
 ## Unreleased
 
+- `yamazumi --help` and `yamazumi -h` print usage and exit 0. A missing command still prints usage and exits 1.
 - Issue keys are no longer hardcoded to `LIC-N`. Config `issue_pattern` (default
   `[A-Z][A-Z0-9]+-\d+`) plus `#N` is used by GitHub collection, Orca dispatch refs and
   attribution.
