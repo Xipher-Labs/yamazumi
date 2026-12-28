@@ -9,6 +9,9 @@ always called out, because they change the numbers.
   charged to this repository's pull requests, including coordination. `export:changes --as-of`
   bounds resolutions, reversions and token calls by event time, and `--to` is exclusive.
   Refreshing the agentsview collector keeps an existing session `repo_url`.
+- **Metric change:** coordination allocation now weights a `cwd-pr` checkout link like a PR
+  link (10), matching session classification. Mentions still count by hit. Foreign-repo
+  sessions stay out of `coord_alloc`.
 - **Metric change:** `compare` counts a merge group as green only when every observed run of
   that SHA in the window completed with `success`. Timed-out, failed, cancelled and still-running
   groups stay out of green latency. `collect:ci` pages through every job of a sampled run and
