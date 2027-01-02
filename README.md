@@ -121,6 +121,20 @@ Read more:
 - [docs/STACK.md](docs/STACK.md): what Yamazumi reuses and what it builds.
 - [docs/TEAMS.md](docs/TEAMS.md): team mode.
 
+## Experimental AgentsView location index
+
+With a matching local SQLite index from the AgentsView fork's
+`tools/location-usage`, run `yamazumi collect:agentsview --agentsview-db sessions.db --agentsview-locations locations.db --db comparison.db --repo example/core`.
+Use a fresh ledger, collect GitHub evidence and run attribution on the same ledger.
+The index contains sensitive paths. Keep both databases local.
+
+Only matching Claude session and response IDs use the index. An indexed response
+gets the archive-confirmed worktree root or recorded directory, possibly unknown.
+Its transcript branch is excluded from branch attribution because that label
+can stay stale after a move. Unindexed responses retain the original session
+fallback. Rebuild the index when refreshing the archive. Compare coverage and
+unattributed spend before adopting a new baseline.
+
 ## Change contract
 
 The web report and `export:changes` share one format, one row per resolved change:
@@ -150,17 +164,3 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 Code: [MIT](LICENSE). The Yamazumi name, logo and mountain artwork are not covered by the code
 license: see [NOTICE](NOTICE), which also lists third-party work Yamazumi builds on.
-
-## Experimental AgentsView location index
-
-With a matching local SQLite index from the AgentsView fork's
-`tools/location-usage`, run `yamazumi collect:agentsview --agentsview-db sessions.db --agentsview-locations locations.db --db comparison.db --repo example/core`.
-Use a fresh ledger, collect GitHub evidence and run attribution on the same ledger.
-The index contains sensitive paths. Keep both databases local.
-
-Only matching Claude session and response IDs use the index. An indexed response
-gets the archive-confirmed worktree root or recorded directory, possibly unknown.
-Its transcript branch is excluded from branch attribution because that label
-can stay stale after a move. Unindexed responses retain the original session
-fallback. Rebuild the index when refreshing the archive. Compare coverage and
-unattributed spend before adopting a new baseline.
