@@ -64,6 +64,7 @@ const { values, positionals } = parseArgs({
     prices: { type: "string", default: new URL("../config/prices.json", import.meta.url).pathname },
     out: { type: "string" },
     scope: { type: "string" },
+    self: { type: "string" },
     "cohort-from": { type: "string" },
     shard: { type: "string", default: "0/1" },
     "files-since": { type: "string" },
@@ -135,9 +136,21 @@ if (values.repo === DEMO_REPO) { // never the user's real fleet
 const cmd = positionals[0];
 const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
+if (cmd === "effort") {
+  if (!sub) throw new Error("usage: yamazumi effort cohort.json [--self alias]");
+  const { effort } = await import("./effort.ts");
+  let data: unknown;
+  try { data = JSON.parse(readFileSync(sub, "utf8")); }
+  catch { throw new Error("Cannot read effort JSON"); }
+  const body = JSON.stringify(effort(data, values.self), null, 2) + "\n";
+  if (values.out) writeFileSync(values.out, body, { flag: "wx", mode: 0o600 });
+  else process.stdout.write(body);
+  process.exit(0);
+}
 if (!cmd) {
   console.error(`usage:
   yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi effort cohort.json [--self alias]
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]

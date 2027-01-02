@@ -1,0 +1,49 @@
+{
+  "tasks": [
+    {
+      "id": "ENG-7",
+      "team": "Delivery",
+      "deployment": "deployment:42",
+      "acceptance": "qa:99",
+      "timeComplete": true
+    },
+    {
+      "id": "ENG-8",
+      "team": "Delivery",
+      "timeComplete": true,
+      "reverted": true
+    }
+  ],
+  "entries": [
+    {
+      "person": "alias-0",
+      "task": "ENG-8",
+      "start": "2026-03-01T15:00:00Z",
+      "end": "2026-03-01T15:10:00Z"
+    },
+    {
+      "person": "alias-1",
+      "task": "ENG-7",
+      "start": "2026-03-01T15:00:00Z",
+      "end": "2026-03-01T15:10:00Z"
+    },
+    {
+      "person": "alias-2",
+      "task": "ENG-7",
+      "start": "2026-03-01T15:00:00Z",
+      "end": "2026-03-01T15:10:00Z"
+    },
+    {
+      "person": "alias-3",
+      "task": "ENG-7",
+      "start": "2026-03-01T15:00:00Z",
+      "end": "2026-03-01T15:10:00Z"
+    },
+    {
+      "person": "alias-4",
+      "task": "ENG-7",
+      "start": "2026-03-01T15:00:00Z",
+      "end": "2026-03-01T15:10:00Z"
+    }
+  ]
+}

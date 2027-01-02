@@ -150,3 +150,32 @@ privately as described in [SECURITY.md](SECURITY.md).
 
 Code: [MIT](LICENSE). The Yamazumi name, logo and mountain artwork are not covered by the code
 license: see [NOTICE](NOTICE), which also lists third-party work Yamazumi builds on.
+
+## Human minutes per verified outcome
+
+Try `yamazumi effort integrations/effort/example.json`. The synthetic cohort has
+five contributors, 50 minutes and one verified outcome. For a personal summary
+on your own local file, add `--self alias-1`. The selector is a filter, not access
+control. Keep the raw export with its authorized data owner. Only distribute
+aggregates after checking for reidentification across successive reports.
+
+Prepare one JSON file per cohort (for example, all tasks started in a sprint).
+Use one stable Linear or GitHub task ID and one owning team per task. Include
+failed and abandoned tasks. Supply production deployment IDs from GitHub
+Deployments, Vercel or Railway and acceptance references from QA or the tracker.
+Only include evidence for the same delivered revision. Mark rollbacks with
+`reverted: true`. These are supplied attestations. The CLI does not authenticate
+them or fetch provider data.
+
+Export actual person-time intervals from timesheets or timers in UTC with
+stable pseudonyms. Include review, coordination and rework. Never infer active
+time from commits, agent runtime or calendar duration. Explicitly attest
+`timeComplete` per task, including confirmed zero human time. Incomplete data
+or zero verified outcomes leaves the ratio null. Same-person overlaps on a
+task count once. Conflicting assignments across tasks reject the file.
+
+The numerator includes all recorded minutes. The denominator counts distinct
+tasks with both references and no reversal. Teams with fewer than five recorded
+contributors are suppressed. This threshold alone cannot guarantee anonymity.
+Personal output counts minutes and tasks touched, without assigning a shared
+outcome to each contributor. Compare similar workloads and coverage over time.
