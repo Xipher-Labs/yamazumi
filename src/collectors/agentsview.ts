@@ -27,7 +27,18 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
     const lookup = locations?.prepare(`SELECT coalesce(l.worktree_root,l.cwd) AS folder
       FROM usage_locations u JOIN session_locations l USING(session_id,start_ordinal)
       WHERE u.session_id=? AND u.message_id=?`);
-    collectArchive(db, av, repo, log, lookup);
+    // Forked transcripts can repeat a response in several sessions. Yamazumi
+    // deduplicates globally by response ID, so conflicting folders must never
+    // depend on the order in which the archive returns those sessions.
+    const ambiguous = new Set<string>();
+    if (locations) {
+      const conflicts = locations.prepare(`SELECT message_id FROM usage_locations
+        JOIN session_locations USING(session_id,start_ordinal)
+        WHERE message_id NOT LIKE 'ordinal:%'
+        GROUP BY message_id HAVING count(DISTINCT coalesce(worktree_root,cwd,'')) > 1`);
+      for (const r of conflicts.iterate()) ambiguous.add(String(r.message_id));
+    }
+    collectArchive(db, av, repo, log, ambiguous, lookup);
   } finally {
     locations?.close();
     av.close();
@@ -35,7 +46,7 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
 }
 
 function collectArchive(db: DatabaseSync, av: DatabaseSync, repo: string, log: typeof console.error,
-  lookup?: ReturnType<DatabaseSync["prepare"]>) {
+  ambiguous: Set<string>, lookup?: ReturnType<DatabaseSync["prepare"]>) {
   const sessions = av.prepare(`
     SELECT id, agent, machine, cwd, start_cwd, git_branch, parent_session_id, relationship_type,
            structured_pr_links, entrypoint, session_kind, is_automated
@@ -141,7 +152,7 @@ function collectArchive(db: DatabaseSync, av: DatabaseSync, repo: string, log: t
     // Claude message ids match Yamazumi's own parser keys, so both collectors stay comparable.
     const callId = r.claude_message_id || `av:${r.session_id}:${r.ordinal}`;
     const location = c.tool === "claude-code"
-      ? lookup?.get(r.session_id, r.claude_message_id || "ordinal:" + r.ordinal)
+      ? ambiguous.has(callId) ? { folder: null } : lookup?.get(r.session_id, r.claude_message_id || "ordinal:" + r.ordinal)
       : undefined;
     // A recorded branch can remain stale across worktrees. Never pair it with
     // a corrected folder, or replace explicit unknown with the session cwd.

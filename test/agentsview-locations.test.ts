@@ -34,4 +34,11 @@ test("location index replaces stale branches by exact message, preserves missing
   collectAgentsview(db,archive,"test/example",()=>{},index);
   assert.deepEqual(db.prepare("SELECT cwd,branch,output_tokens FROM llm_calls ORDER BY call_id").all()
     .map(r=>[r.cwd,r.branch,r.output_tokens]),[["/second",null,3],[null,null,3],["/first","stale",3]]);
+  const extra = new DatabaseSync(index);
+  extra.exec("INSERT INTO session_locations VALUES ('b',1,'/different',NULL); INSERT INTO usage_locations VALUES ('b','m1',1)");
+  extra.close();
+  collectAgentsview(db,archive,"test/example",()=>{},index);
+  const conflict = db.prepare("SELECT cwd,branch FROM llm_calls WHERE call_id='m1'").get();
+  assert.equal(conflict?.cwd,null);
+  assert.equal(conflict?.branch,null);
 });
