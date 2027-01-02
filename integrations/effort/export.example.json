@@ -1,0 +1,91 @@
+{
+  "repository": "example/core",
+  "tasks": [
+    {
+      "id": "ENG-7",
+      "team": "Delivery",
+      "timeComplete": true,
+      "deploymentId": 42,
+      "accepted": {
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ref": "qa:99"
+      }
+    },
+    {
+      "id": "ENG-8",
+      "team": "Delivery",
+      "timeComplete": true,
+      "reverted": true
+    }
+  ],
+  "deploymentEvents": [
+    {
+      "repository": {
+        "full_name": "example/core"
+      },
+      "deployment": {
+        "id": 42,
+        "environment": "production",
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "deployment_status": {
+        "state": "success"
+      }
+    }
+  ],
+  "clockify": [
+    {
+      "id": 2,
+      "timeInterval": {
+        "start": "2026-03-01T15:00:00Z",
+        "end": "2026-03-01T15:10:00Z"
+      }
+    },
+    {
+      "id": 4,
+      "timeInterval": {
+        "start": "2026-03-01T15:00:00Z",
+        "end": "2026-03-01T15:10:00Z"
+      }
+    }
+  ],
+  "toggl": [
+    {
+      "id": 1,
+      "start": "2026-03-01T15:00:00Z",
+      "stop": "2026-03-01T15:10:00Z"
+    },
+    {
+      "id": 3,
+      "start": "2026-03-01T15:00:00Z",
+      "stop": "2026-03-01T15:10:00Z"
+    },
+    {
+      "id": 5,
+      "start": "2026-03-01T15:00:00Z",
+      "stop": "2026-03-01T15:10:00Z"
+    }
+  ],
+  "links": {
+    "toggl:1": {
+      "task": "ENG-8",
+      "person": "person-1"
+    },
+    "clockify:2": {
+      "task": "ENG-7",
+      "person": "person-2"
+    },
+    "toggl:3": {
+      "task": "ENG-7",
+      "person": "person-3"
+    },
+    "clockify:4": {
+      "task": "ENG-7",
+      "person": "person-4"
+    },
+    "toggl:5": {
+      "task": "ENG-7",
+      "person": "person-5"
+    }
+  }
+}
