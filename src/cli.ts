@@ -144,6 +144,7 @@ if (!cmd) {
   yamazumi hub add-member <name>
   yamazumi init                               detect repo, GitHub access and agent logs
   yamazumi up                                 collect, attribute, check and write the report
+  yamazumi issue-costs                        group resolved changes by primary issue
   yamazumi demo                               synthetic ledger (another-boring-company/checkout) to try everything
   yamazumi mcp [--repo owner/name]            MCP server over stdio for Claude Code, Codex, Cursor`);
   process.exit(1);
@@ -361,6 +362,18 @@ if (cmd === "attribute" || cmd === "report") {
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }
+}
+if (cmd === "issue-costs") {
+  const { issueCosts, observationEnd } = await import("./issue-costs.ts");
+  const from = values.from!, to = values.to!, windowDays = Number(values["window-days"]);
+  const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+  if (!valid(from) || !valid(to) || from >= to || !Number.isSafeInteger(windowDays) || windowDays < 0)
+    throw new Error("Expected --from YYYY-MM-DD before --to YYYY-MM-DD and nonnegative integer --window-days");
+  const asOf = observationEnd(db, repo) ?? undefined;
+  const rows = exportChanges(db, repo, values.prices!, { from, to, windowDays, asOf });
+  const result = { repo, from, to, asOf: asOf ?? null, windowDays, basis: "attributed priced calls at API rates", ...issueCosts(db, repo, rows) };
+  const body = JSON.stringify(result, null, 2) + "\n";
+  if (values.out) writeFileSync(values.out, body); else process.stdout.write(body);
 }
 if (cmd === "export:changes") {
   const rows = exportChanges(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]) });
