@@ -135,6 +135,22 @@ pr-2,2026-01-02,core,3,1,18000,20,discarded
 default), `discarded` (closed unmerged, or reverted) or `pending` (still inside the window).
 While changes are pending, yield and cost per delivered change are withheld.
 
+## Cost by primary issue
+
+Run `yamazumi issue-costs --repo example/core --from 2026-01-01 --to 2026-02-01 --out issues.json`
+after collection and attribution. This groups the change contract above by the exact
+primary issue recorded on each PR. Dates select PRs resolved in the UTC interval
+(start included, end excluded). Each contributes its full attributed API cost,
+including coordination. A discarded attempt contributes to both the total and
+its subset `discardedUsd`. Missing links stay in `unlinked`. A zero amount means
+no priced cost was attributed. Unknown prices are warned about on stderr.
+
+`withMerge` counts distinct issues with at least one kept or pending PR.
+An issue can appear in multiple periods. Open PRs and work without a PR are outside
+this report. A merge alone establishes neither completion nor production acceptance.
+The observation clock stops at the latest PR resolution recorded for this repo
+(`asOf`), so an idle or stale ledger can leave changes pending longer.
+
 ## Status
 
 v0, early. The CLI, attribution, CI and team hub are used daily on one production codebase

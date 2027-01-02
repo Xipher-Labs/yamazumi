@@ -137,7 +137,7 @@ const sub = positionals[1];
 const cli = new URL(import.meta.url).pathname;
 if (!cmd) {
   console.error(`usage:
-  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
+  yamazumi collect | collect:{local,agentsview,codex-state,otel,orca,github,ci,runners,billing} | watch:runners [--every 60] | attribute | report | compare --cut ISO | export:changes | issue-costs | breakdown --by tier,area | explain --pr N | check | alerts [--send] | ci-cost | ci-capacity | months [--months 3] [--by-days 15 | --half-months] | queue | export:dataroom --out DIR | ui | export:devlake --repo owner/name
   yamazumi agent install --hub URL --token T --repo owner/name [--collector agentsview]
   yamazumi agent run|push --repo owner/name
   yamazumi hub serve [--repo owner/name] [--host 127.0.0.1 --port 8787] [--dataroom-dir DIR]
@@ -361,6 +361,18 @@ if (cmd === "attribute" || cmd === "report") {
     if (values.out) writeFileSync(values.out, md);
     console.log(md);
   }
+}
+if (cmd === "issue-costs") {
+  const { issueCosts, observationEnd } = await import("./issue-costs.ts");
+  const from = values.from!, to = values.to!, windowDays = Number(values["window-days"]);
+  const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
+  if (!valid(from) || !valid(to) || from >= to || !Number.isSafeInteger(windowDays) || windowDays < 0)
+    throw new Error("Expected --from YYYY-MM-DD before --to YYYY-MM-DD and nonnegative integer --window-days");
+  const asOf = observationEnd(db, repo) ?? undefined;
+  const rows = exportChanges(db, repo, values.prices!, { from, to, windowDays, asOf });
+  const result = { repo, from, to, asOf: asOf ?? null, windowDays, basis: "attributed priced calls at API rates", ...issueCosts(db, repo, rows) };
+  const body = JSON.stringify(result, null, 2) + "\n";
+  if (values.out) writeFileSync(values.out, body); else process.stdout.write(body);
 }
 if (cmd === "export:changes") {
   const rows = exportChanges(db, repo, values.prices!, { from: values.from, to: values.to, windowDays: Number(values["window-days"]) });
