@@ -69,6 +69,7 @@ const { values, positionals } = parseArgs({
     "files-since": { type: "string" },
     "devlake-env": { type: "string", default: new URL("../deploy/.env", import.meta.url).pathname },
     collector: { type: "string", default: "auto" }, // auto | agentsview | native (Yamazumi parsers)
+    "agentsview-locations": { type: "string" },
     "agentsview-db": { type: "string", default: join(homedir(), ".agentsview/sessions.db") },
     "otel-dir": { type: "string", default: join(homedir(), ".local/share/yamazumi/otel") },
     hub: { type: "string" },
@@ -296,7 +297,7 @@ const up = cmd === "up";
 const collectAll = cmd === "collect" || agentRun || up;
 
 if (cmd === "collect:agentsview" || (collectAll && values.collector === "agentsview")) {
-  collectAgentsview(db, values["agentsview-db"]!, repo);
+  collectAgentsview(db, values["agentsview-db"]!, repo, console.error, values["agentsview-locations"]);
 }
 if (cmd === "collect:local" || (collectAll && values.collector === "native")) {
   const claudeRoots = values["claude-root"] ?? [join(homedir(), ".claude/projects")];

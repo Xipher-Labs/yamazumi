@@ -8,8 +8,7 @@
 // - usage_events  → llm_calls only for sessions whose agent records session-level totals
 // - sessions      → cwd, git branch, parent session, PR links (session_pr_evidence)
 //
-// Branch and cwd are per session in agentsview (per call in Yamazumi's own parsers), so
-// attribution rule 1 uses the session branch.
+// Optional location index replaces session guesses on covered responses only.
 import { DatabaseSync } from "node:sqlite";
 import { prMentionRegexes } from "../util.ts";
 
@@ -19,10 +18,35 @@ function stripAgentPrefix(id: string, agent: string): string {
   return id.startsWith(`${agent}:`) ? id.slice(agent.length + 1) : id;
 }
 
-export function collectAgentsview(db: DatabaseSync, archive: string, repo: string, log = console.error) {
+export function collectAgentsview(db: DatabaseSync, archive: string, repo: string, log = console.error, locationFile?: string) {
   const av = new DatabaseSync(archive, { readOnly: true });
   av.exec("PRAGMA query_only=1; PRAGMA busy_timeout=30000;");
 
+  const locations = locationFile ? new DatabaseSync(locationFile, { readOnly: true }) : null;
+  try {
+    const lookup = locations?.prepare(`SELECT coalesce(l.worktree_root,l.cwd) AS folder
+      FROM usage_locations u JOIN session_locations l USING(session_id,start_ordinal)
+      WHERE u.session_id=? AND u.message_id=?`);
+    // Forked transcripts can repeat a response in several sessions. Yamazumi
+    // deduplicates globally by response ID, so conflicting folders must never
+    // depend on the order in which the archive returns those sessions.
+    const ambiguous = new Set<string>();
+    if (locations) {
+      const conflicts = locations.prepare(`SELECT message_id FROM usage_locations
+        JOIN session_locations USING(session_id,start_ordinal)
+        WHERE message_id NOT LIKE 'ordinal:%'
+        GROUP BY message_id HAVING count(DISTINCT coalesce(worktree_root,cwd,'')) > 1`);
+      for (const r of conflicts.iterate()) ambiguous.add(String(r.message_id));
+    }
+    collectArchive(db, av, repo, log, ambiguous, lookup);
+  } finally {
+    locations?.close();
+    av.close();
+  }
+}
+
+function collectArchive(db: DatabaseSync, av: DatabaseSync, repo: string, log: typeof console.error,
+  ambiguous: Set<string>, lookup?: ReturnType<DatabaseSync["prepare"]>) {
   const sessions = av.prepare(`
     SELECT id, agent, machine, cwd, start_cwd, git_branch, parent_session_id, relationship_type,
            structured_pr_links, entrypoint, session_kind, is_automated
@@ -115,7 +139,7 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
   const dropOtel = db.prepare("DELETE FROM llm_calls WHERE tool = ? AND source = 'otel' AND request_id = ?");
   const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
-  let n = 0;
+  let n = 0, matched = 0, unknown = 0;
   db.exec("BEGIN");
   for (const r of rows) {
     const c = ctx.get(r.session_id);
@@ -127,7 +151,17 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
     const req = r.claude_request_id || null;
     // Claude message ids match Yamazumi's own parser keys, so both collectors stay comparable.
     const callId = r.claude_message_id || `av:${r.session_id}:${r.ordinal}`;
-    ins.run(c.tool, callId, c.sid, c.agentId, r.timestamp, r.model || null, c.cwd, c.branch,
+    const location = c.tool === "claude-code"
+      ? ambiguous.has(callId) ? { folder: null } : lookup?.get(r.session_id, r.claude_message_id || "ordinal:" + r.ordinal)
+      : undefined;
+    // A recorded branch can remain stale across worktrees. Never pair it with
+    // a corrected folder, or replace explicit unknown with the session cwd.
+    if (location) {
+      matched++;
+      if (location.folder == null) unknown++;
+    }
+    ins.run(c.tool, callId, c.sid, c.agentId, r.timestamp, r.model || null,
+      location ? location.folder : c.cwd, location ? null : c.branch,
       num(u.input_tokens), num(u.cache_read_input_tokens), num(u.cache_creation_input_tokens),
       num(u.output_tokens), reasoning, req, null);
     if (req) dropOtel.run(c.tool, req);
@@ -143,6 +177,6 @@ export function collectAgentsview(db: DatabaseSync, archive: string, repo: strin
     n++;
   }
   db.exec("COMMIT");
-  av.close();
+  if (lookup) log(`[agentsview] indexed response rows: ${matched}, unknown folders: ${unknown}`);
   log(`[agentsview] ${sessions.length} sessions, ${n} calls, ${mentions.size} session→PR mentions`);
 }
